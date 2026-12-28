@@ -67,6 +67,24 @@ def test_steps_are_paragraphs(parser):
     assert recipe.steps[0].text == "A step,\nthe same step."
 
 
+@pytest.mark.parametrize(
+    "separator, expected", [(" ", " "), ("\t", "\t"), ("\\\n", "\n")]
+)
+def test_whitespace_between_ingredients(parser, separator, expected):
+    step = parser.parse(f"Add @salt{separator}@pepper.").steps[0]
+    assert step.text == f"Add @salt{expected}@pepper."
+    assert step.to_plain_text() == f"Add salt{expected}pepper."
+    assert step.to_markdown() == f"Add **salt**{expected}**pepper**."
+
+
+def test_whitespace_between_cookware_and_timer(parser):
+    text = "Rest in #bowl{}  ~{5%min}."
+    step = parser.parse(text).steps[0]
+    assert step.text == text
+    assert step.to_plain_text() == "Rest in bowl  5 min."
+    assert step.to_markdown() == "Rest in *bowl*  **5 min**."
+
+
 def test_backslash_line_break(parser):
     text = (
         "Lay out the @rice paper{1}.\\\n"
@@ -107,6 +125,16 @@ def test_comment_on_own_line(parser):
     assert recipe.steps[0].is_comment
     assert isinstance(recipe.steps[0].tokens[0], CommentToken)
     assert recipe.steps[0].to_plain_text() == ""
+
+
+@pytest.mark.parametrize("text", ["-- first\n-- second", "[- first -] [- second -]"])
+def test_whitespace_between_comments(parser, text):
+    recipe = parser.parse(text)
+    step = recipe.steps[0]
+    assert step.text == text
+    assert step.is_comment
+    assert len(recipe) == 0
+    assert step.to_plain_text() == ""
 
 
 def test_inline_comment(parser):

@@ -686,6 +686,8 @@ class Step:
         Returns:
             Step as plain text without markup.
         """
+        if self.is_comment:
+            return ""
         return _inline_markdown_to_plain(
             "".join(token.to_plain_text() for token in self.tokens)
         )
@@ -723,9 +725,13 @@ class Step:
         """Check if this step is a comment.
 
         Returns:
-            True if the step consists only of comment tokens.
+            True if the step contains only comments and whitespace.
         """
-        return all(isinstance(token, CommentToken) for token in self.tokens)
+        return all(
+            isinstance(token, CommentToken)
+            or (isinstance(token, TextToken) and not token.text.strip())
+            for token in self.tokens
+        )
 
 
 @dataclass
@@ -1389,10 +1395,9 @@ class CooklangParser:
             # Add text token for any gap before this match
             if position < start:
                 gap_text = text[position:start]
-                if gap_text.strip():  # Only add non-whitespace text
-                    tokens.append(
-                        TextToken(text=gap_text, start_pos=position, end_pos=start)
-                    )
+                tokens.append(
+                    TextToken(text=gap_text, start_pos=position, end_pos=start)
+                )
 
             # Add the specific token
             if isinstance(data, Ingredient):

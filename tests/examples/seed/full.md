@@ -37,7 +37,7 @@ Place **1 kg bacon strips** on a baking sheet and glaze with **1/2 tbsp syrup**.
 
 Mash **2 kg potato** until smooth *(alternatively, boil 'em first, then mash 'em, then stick 'em in a stew.)*
 
-Slowly add **4 cup milk**<!-- TODO change units to litres -->, keep mixing
+Slowly add **4 cup milk** <!-- TODO change units to litres -->, keep mixing
 
 Place the potatoes into a *pot*.
 Mash the potatoes with a *potato masher*.
