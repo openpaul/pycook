@@ -45,7 +45,6 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
 
 import yaml
 
@@ -119,9 +118,9 @@ class Ingredient:
     """
 
     name: str
-    quantity: Optional[Union[int, float, str]] = None
-    unit: Optional[str] = None
-    preparation: Optional[str] = None
+    quantity: int | float | str | None = None
+    unit: str | None = None
+    preparation: str | None = None
     optional: bool = False
 
     def __str__(self) -> str:
@@ -164,7 +163,7 @@ class Ingredient:
         return self.name.startswith(".") or self.name.startswith("/")
 
     @property
-    def reference_path(self) -> Optional[str]:
+    def reference_path(self) -> str | None:
         """Recipe path of a referenced ingredient without the leading ``./``.
 
         E.g. ``./Dough/Pizza Dough`` -> ``Dough/Pizza Dough``.
@@ -175,8 +174,7 @@ class Ingredient:
         if not self.is_reference:
             return None
         path = self.name
-        if path.startswith("."):
-            path = path[1:]
+        path = path.removeprefix(".")
         path = path.lstrip("/\\").strip()
         return path or None
 
@@ -208,7 +206,7 @@ class Cookware:
     """
 
     name: str
-    quantity: Optional[Union[int, str]] = None
+    quantity: int | str | None = None
     optional: bool = False
 
     def __str__(self) -> str:
@@ -244,9 +242,9 @@ class Timer:
         ''
     """
 
-    name: Optional[str] = None
-    duration: Optional[Union[int, float, str]] = None
-    unit: Optional[str] = None
+    name: str | None = None
+    duration: int | float | str | None = None
+    unit: str | None = None
 
     def __str__(self) -> str:
         if self.duration:
@@ -375,8 +373,6 @@ class TextToken(Token):
         >>> token.to_plain_text()
         'Heat oil in a'
     """
-
-    pass
 
 
 @dataclass
@@ -616,8 +612,8 @@ class Step:
         1
     """
 
-    tokens: List[Token] = field(default_factory=list)
-    section: Optional[Section] = None
+    tokens: list[Token] = field(default_factory=list)
+    section: Section | None = None
 
     @property
     def text(self) -> str:
@@ -629,7 +625,7 @@ class Step:
         return "".join(token.text for token in self.tokens)
 
     @property
-    def ingredients(self) -> List[Ingredient]:
+    def ingredients(self) -> list[Ingredient]:
         """Get all ingredients referenced in this step.
 
         Returns:
@@ -642,7 +638,7 @@ class Step:
         ]
 
     @property
-    def cookware(self) -> List[Cookware]:
+    def cookware(self) -> list[Cookware]:
         """Get all cookware referenced in this step.
 
         Returns:
@@ -653,7 +649,7 @@ class Step:
         ]
 
     @property
-    def timers(self) -> List[Timer]:
+    def timers(self) -> list[Timer]:
         """Get all timers referenced in this step.
 
         Returns:
@@ -662,7 +658,7 @@ class Step:
         return [token.timer for token in self.tokens if isinstance(token, TimerToken)]
 
     @property
-    def comments(self) -> List[Comment]:
+    def comments(self) -> list[Comment]:
         """Get all comments in this step.
 
         Returns:
@@ -768,14 +764,14 @@ class Recipe:
         'Simple Pasta'
     """
 
-    title: Optional[str] = None
-    metadata: Dict = field(default_factory=dict)
-    steps: List[Step] = field(default_factory=list)
-    sections: List[Section] = field(default_factory=list)
+    title: str | None = None
+    metadata: dict = field(default_factory=dict)
+    steps: list[Step] = field(default_factory=list)
+    sections: list[Section] = field(default_factory=list)
     settings: RecipeSettings = field(default_factory=RecipeSettings)
 
     @property
-    def ingredients(self) -> List[Ingredient]:
+    def ingredients(self) -> list[Ingredient]:
         """Get all unique ingredients from all recipe steps.
 
         Collects ingredients from all steps and removes duplicates while
@@ -792,7 +788,7 @@ class Recipe:
         return self._deduplicate_ingredients(all_ingredients)
 
     @property
-    def references(self) -> List[Ingredient]:
+    def references(self) -> list[Ingredient]:
         """Get all unique references to other recipes.
 
         Recipes can be composed by referencing each other, e.g.
@@ -806,7 +802,7 @@ class Recipe:
         ]
 
     @property
-    def cookware(self) -> List[Cookware]:
+    def cookware(self) -> list[Cookware]:
         """Get all unique cookware from all recipe steps.
 
         Collects cookware from all steps and removes duplicates while
@@ -821,7 +817,7 @@ class Recipe:
         return self._deduplicate_cookware(all_cookware)
 
     @property
-    def timers(self) -> List[Timer]:
+    def timers(self) -> list[Timer]:
         """Get all unique timers from all recipe steps.
 
         Collects timers from all steps and removes duplicates while
@@ -844,16 +840,14 @@ class Recipe:
         return len([step for step in self.steps if not step.is_comment])
 
     def __bool__(self) -> bool:
-        if (
+        return bool(
             self.steps
             or self.metadata
             or self.ingredients
             or self.cookware
             or self.sections
             or self.title
-        ):
-            return True
-        return False
+        )
 
     def to_markdown(
         self,
@@ -1086,8 +1080,8 @@ class Recipe:
         return "\n".join(results).strip()
 
     def _deduplicate_ingredients(
-        self, ingredients: List[Ingredient]
-    ) -> List[Ingredient]:
+        self, ingredients: list[Ingredient]
+    ) -> list[Ingredient]:
         """Remove duplicate ingredients while preserving order.
 
         Args:
@@ -1111,7 +1105,7 @@ class Recipe:
                 result.append(ingredient)
         return result
 
-    def _deduplicate_cookware(self, cookware: List[Cookware]) -> List[Cookware]:
+    def _deduplicate_cookware(self, cookware: list[Cookware]) -> list[Cookware]:
         """Remove duplicate cookware while preserving order.
 
         Args:
@@ -1129,7 +1123,7 @@ class Recipe:
                 result.append(item)
         return result
 
-    def _deduplicate_timers(self, timers: List[Timer]) -> List[Timer]:
+    def _deduplicate_timers(self, timers: list[Timer]) -> list[Timer]:
         """Remove duplicate timers while preserving order.
 
         Args:
@@ -1148,7 +1142,7 @@ class Recipe:
         return result
 
 
-def _parse_number(value: str, fractions: bool = False) -> Union[int, float, str]:
+def _parse_number(value: str, fractions: bool = False) -> int | float | str:
     """Parse a string value into a number, handling fractions if enabled.
 
     Attempts to convert string values to appropriate numeric types (int or float).
@@ -1176,7 +1170,7 @@ def _parse_number(value: str, fractions: bool = False) -> Union[int, float, str]
             num, denom = value.split("/", 1)
             return float(num) / float(denom)
         return float(value) if "." in value else int(value)
-    except Exception:
+    except (ValueError, TypeError):
         return value
 
 
@@ -1312,7 +1306,7 @@ class CooklangParser:
         # Ingredients, cookware, and timers are now automatically available as properties
         return recipe
 
-    def _parse_metadata(self, text: str) -> Tuple[str, Dict]:
+    def _parse_metadata(self, text: str) -> tuple[str, dict]:
         """Extract and parse YAML front matter - improved version"""
         lines = text.split("\n")
         # remove any leading empty lines
@@ -1338,7 +1332,7 @@ class CooklangParser:
 
         return text, {}
 
-    def _split_into_paragraphs(self, text: str) -> List[str]:
+    def _split_into_paragraphs(self, text: str) -> list[str]:
         """Split text into paragraphs (separated by empty lines)"""
         # Split on double newlines or more
         paragraphs = re.split(r"\n\s*\n", text.strip())
@@ -1434,7 +1428,8 @@ class CooklangParser:
                     )
                 )
             else:
-                raise ValueError("Unknown data type in token parsing")
+                # keep ValueError: parse() documents and raises ValueError
+                raise ValueError("Unknown data type in token parsing")  # noqa: TRY004
             position = end
 
         # Add any remaining text
@@ -1494,7 +1489,7 @@ class CooklangParser:
         return Timer(name=name, duration=duration, unit=unit)
 
 
-def find_related_image(file_path: str | Path) -> Optional[Path]:
+def find_related_image(file_path: str | Path) -> Path | None:
     """
     Given a Cooklang file path, look for an image with the same base name
     and common image extensions in the same directory.
@@ -1541,7 +1536,7 @@ def read_cook(
     parser = CooklangParser()
     try:
         recipe = parser.parse(text)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - wrap any failure into the documented ValueError API
         raise ValueError(f"Error parsing Cooklang file: {e}")
 
     if infer_title and not recipe.title:

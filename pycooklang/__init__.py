@@ -39,4 +39,4 @@ Examples:
 from .parser import CooklangParser, Recipe, latex_document, read_cook
 
 __version__ = "2.2.1"
-__all__ = ["Recipe", "CooklangParser", "read_cook", "latex_document"]
+__all__ = ["CooklangParser", "Recipe", "latex_document", "read_cook"]
