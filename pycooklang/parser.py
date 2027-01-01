@@ -1240,17 +1240,23 @@ class CooklangParser:
         # A dot only belongs to a name when it is not followed by
         # whitespace, so recipe references like @./sauces/Hollandaise{}
         # parse while a full stop ending a sentence does not.
-        name = r"(?:[\w\s()/\\-]|\.(?!\s))"
+        # Apostrophes belong to names: "confectioner's sugar" and "l'ail"
+        # (the U+2019 form is what phones type), as do the symbols recipes
+        # use such as "salt & pepper" or "tomato+basil".
+        name = r"(?:[\w\s'’&+()/\\-]|\.(?!\s))"
         quantifier = "+" if required_name else "*"
         # Units are free text, so they may be written in any script:
         # [^\W\d_] matches Unicode letters (e.g. 克 or 毫升) but no digits
         # or underscore, which keeps "@salt{1}" and "@x{1%2}" unambiguous.
         unit = r"[^\W\d_]+"
+        # A preparation is free text as well: "finely-chopped", "cut into
+        # 2-3 cm pieces", "zacht gekookt, fijngehakt", "d'oignon doux".
+        preparation = r"[\w\s.,;:'’&+/\-–—]+"
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
         regex_pattern += r"{(?P<amount>[\d.\/\-]+)?%*(?P<unit>" + unit + r")?}"
-        regex_pattern += r"(?:\((?P<shorthand>[\w\s.:]+)\))?)"
+        regex_pattern += r"(?:\((?P<shorthand>" + preparation + r")\))?)"
         if also_simple:
             regex_pattern += "|(?:"
             regex_pattern += sigil + marker + r"(?P<simple>\w+))"

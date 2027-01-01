@@ -36,9 +36,6 @@ def ingredients(parser: CooklangParser, text: str) -> list[tuple]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="name pattern excludes ' & + and the ’ apostrophe"
-)
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -64,7 +61,6 @@ def test_names_with_apostrophes_and_symbols(text, expected):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="preparation pattern excludes - , ; '")
 @pytest.mark.parametrize(
     "text, expected",
     [
