@@ -33,9 +33,9 @@ Poke holes in **2 potato**.
 
 Place **1 kg bacon strips** on a baking sheet and glaze with **1/2 tbsp syrup**.
 
-*(Don't burn the roux!)*
+<!-- Don't burn the roux! -->
 
-Mash **2 kg potato** until smooth *(alternatively, boil 'em first, then mash 'em, then stick 'em in a stew.)*
+Mash **2 kg potato** until smooth <!-- alternatively, boil 'em first, then mash 'em, then stick 'em in a stew. -->
 
 Slowly add **4 cup milk** <!-- TODO change units to litres -->, keep mixing
 
@@ -48,7 +48,7 @@ Boil **2 eggs** for **3 minutes**.
 
 > Don't burn the roux!
 
-Mash **2 kg potato** until smooth *(alternatively, boil 'em first, then mash 'em, then stick 'em in a stew.)*
+Mash **2 kg potato** until smooth <!-- alternatively, boil 'em first, then mash 'em, then stick 'em in a stew. -->
 
 ### Dough
 

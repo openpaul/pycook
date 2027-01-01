@@ -4,6 +4,7 @@ markup was found at and know how to render themselves."""
 from dataclasses import dataclass, field
 
 from pycooklang.markup import (
+    _html_comment,
     _inline_markdown_to_html,
     _inline_markdown_to_latex,
     _inline_markdown_to_plain,
@@ -233,6 +234,11 @@ class CommentToken(Token):
     This token represents comment text in recipes, which can be either
     inline (--) or block ([-...-]) format.
 
+    The spec is explicit that a comment is not part of the text: "The
+    comments are removed, and the rest is parsed after that." So no renderer
+    shows one. It is kept as the source of the page, in a form that is
+    invisible in each format, and stays available as data on the step.
+
     Attributes:
         comment: Parsed Comment object with text and block flag.
 
@@ -240,31 +246,28 @@ class CommentToken(Token):
         >>> comment = Comment("This is a tip", is_block=False)
         >>> token = CommentToken("-- This is a tip", 0, 16, comment)
         >>> token.to_markdown()
-        '*(This is a tip)*'
+        '<!-- This is a tip -->'
         >>> token.to_plain_text()
         ''
+        >>> token.to_latex()
+        '% This is a tip\\n'
     """
 
     comment: Comment
 
     def to_markdown(self, settings: RecipeSettings | None = None) -> str:
-        if self.comment.is_block:
-            return f"<!-- {self.comment.text} -->"
-        return f"*({self.comment.text})*"
+        return _html_comment(self.comment.text)
 
     def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
         return ""  # Comments don't appear in plain text
 
     def to_html(self, settings: RecipeSettings | None = None) -> str:
-        if self.comment.is_block:
-            return f"<!-- {self.comment.text} -->"
-        return f"<em>({self.comment.text})</em>"
+        return _html_comment(self.comment.text)
 
     def to_latex(self, settings: RecipeSettings | None = None) -> str:
-        if self.comment.is_block:
-            text = self.comment.text.replace("\n", " ")
-            return f"% {text}"
-        return f"\\textit{{{self.comment.text}}}"
+        # "%" comments out the rest of its line, and eats the line break after
+        # it, so the text that follows goes on where the comment left off.
+        return f"% {' '.join(self.comment.text.split())}\n"
 
 
 @dataclass

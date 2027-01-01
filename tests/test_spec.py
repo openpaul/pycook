@@ -165,7 +165,13 @@ def test_inline_comment(parser):
     assert len(step.comments) == 1
     assert step.comments[0].text == "alternatively, boil 'em first."
     assert "alternatively" not in step.to_plain_text()
-    assert "*(alternatively, boil 'em first.)*" in recipe.to_markdown()
+    assert "<!-- alternatively, boil 'em first. -->" in recipe.to_markdown()
+    # A comment is not part of the text: it is never shown, and the renderer
+    # adds no parentheses of its own.
+    assert "*(alternatively" not in recipe.to_markdown()
+    assert "alternatively" not in step.to_markdown().replace(
+        "<!-- alternatively, boil 'em first. -->", ""
+    )
 
 
 def test_block_comment(parser):
@@ -199,6 +205,42 @@ def test_block_comment_swallows_inline_comment(parser):
     assert len(step.comments) == 1
     assert step.comments[0].is_block
     assert step.to_markdown().count("a -- b") == 1
+
+
+@pytest.mark.parametrize("comment", ["-- a tip", "[- a tip -]"])
+def test_comments_are_invisible_in_every_renderer(parser, comment):
+    """Both kinds behave the same: the spec says comments are removed.
+
+    Markdown and HTML keep the note as an HTML comment, which a page never
+    shows, and LaTeX as a "%" comment, so nothing reaches the reader.
+    """
+    step = parser.parse(f"Add @salt{{1%g}} {comment}").steps[0]
+    assert step.to_markdown() == "Add **1 g salt** <!-- a tip -->"
+    assert step.to_html() == "Add <strong>1 g salt</strong> <!-- a tip -->"
+    assert "% a tip\n" in step.to_latex()
+    assert "a tip" not in step.to_plain_text()
+
+
+def test_block_comment_keeps_the_text_after_it(parser):
+    step = parser.parse("Add @salt{} [- a tip -] and pepper").steps[0]
+    assert step.to_markdown() == "Add **salt** <!-- a tip --> and pepper"
+    assert step.to_plain_text() == "Add salt  and pepper"
+
+
+def test_comment_cannot_close_the_html_comment(parser):
+    """A "-->" in a comment must not end the comment early and leak."""
+    step = parser.parse("Add @salt{} [- wait --> see -] and pepper").steps[0]
+    markdown = step.to_markdown()
+    assert markdown == "Add **salt** <!-- wait --&gt; see --> and pepper"
+    assert markdown.count("-->") == 1
+
+
+def test_comment_before_white_space_in_latex(parser):
+    """The "%" must not eat the text that follows a block comment."""
+    step = parser.parse("Add @milk{4%cup} [- todo -], keep mixing").steps[0]
+    latex = step.to_latex()
+    assert "% todo\n" in latex
+    assert ", keep mixing" in latex.split("% todo\n", 1)[1]
 
 
 # ---------------------------------------------------------------------------

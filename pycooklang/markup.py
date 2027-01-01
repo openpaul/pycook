@@ -41,6 +41,25 @@ def _replace_special_chars(text: str) -> str:
     return text
 
 
+def _html_comment(text: str) -> str:
+    """Wrap a comment in an HTML comment that cannot end before its end.
+
+    A comment is not part of the recipe text, so no renderer may show it. The
+    text is kept as the source of the page instead, where "<!-- -->" is
+    invisible. A "-->" inside the text would close the comment early and leak
+    the rest into the page, so both sequences that end one are escaped.
+
+    Examples:
+        >>> _html_comment("TODO use litres")
+        '<!-- TODO use litres -->'
+        >>> _html_comment("wait --> see")
+        '<!-- wait --&gt; see -->'
+    """
+    text = " ".join(text.split())  # a comment stays on one line
+    text = text.replace("--!>", "--&gt;").replace("-->", "--&gt;")
+    return f"<!-- {text} -->"
+
+
 def _normalise_input(text: str) -> str:
     """Normalise recipe text before it is matched.
 

@@ -133,6 +133,16 @@ a separate `notes` list. Today both become steps holding a token:
 `testCommentsWithIngredients`, `testNoteFormatting`, `testNoteMultipleLines`,
 `testNoteFormattingAcrossLines`.
 
+Separate from that, and fixed: a comment used to be *rendered*. The spec says
+"The comments are removed, and the rest is parsed after that", and the
+canonical format has no comment item at all — a comment is simply gone from
+the step. Our token printed itself as `*(text)*` in markdown,
+`<em>(text)</em>` in HTML and `\textit{text}` in LaTeX, so an author note
+(and any markup the comment swallowed, such as `#small cutter{}`) reached the
+page. Both kinds are now invisible in every format, and the two that keep
+source text a page never shows use a real comment there: `<!-- text -->` in
+markdown and HTML, `% text` in LaTeX.
+
 ### 3. Line breaks
 
 A soft line break inside a paragraph reads as a space, we keep the newline
