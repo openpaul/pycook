@@ -117,6 +117,11 @@ class RecipeSettings:
 
     Attributes:
         ignore_section_depth: Render every section at the same level.
+        extensions: Accept what the Cooklang grammar does not define: the
+            full-width signs a CJK keyboard types (＠ ｛ ｝ ％ （ ） ？), a
+            decimal comma (1,5) and vulgar fractions (½). Off by default so
+            parsing follows the grammar, which reads those as plain text and
+            text quantities.
         ingredients_heading: Heading of the ingredients list.
         equipment_heading: Heading of the cookware list.
         instructions_heading: Heading of the steps.
@@ -128,6 +133,7 @@ class RecipeSettings:
     """
 
     ignore_section_depth: bool = True
+    extensions: bool = False
     ingredients_heading: str = "Ingredients"
     equipment_heading: str = "Equipment"
     instructions_heading: str = "Instructions"
@@ -1271,18 +1277,15 @@ def _has_optional_marker(markup: str) -> bool:
     return len(markup) > 1 and markup[1] in "?？"
 
 
-def _normalise_amount(text: str) -> str:
+def _normalise_amount(text: str, extensions: bool = False) -> str:
     """Normalise a quantity to the plain form the rest of the parser expects.
 
-    Handles the formats the Cooklang spec allows and the ones other locales
-    and keyboards produce: a locked quantity, vulgar fractions, en and em
-    dash ranges with optional spaces, and a decimal comma.
+    The grammar defines a fixed marker, en and em dashes as range separators
+    with optional spaces, and a quantity that may be text. A decimal comma and
+    a vulgar fraction are not numbers to it, so they are only rewritten when
+    ``extensions`` is on.
 
     Examples:
-        >>> _normalise_amount("1,5")
-        '1.5'
-        >>> _normalise_amount("½")
-        '1/2'
         >>> _normalise_amount("2 - 3")
         '2-3'
         >>> _normalise_amount("2–3")
@@ -1291,17 +1294,24 @@ def _normalise_amount(text: str) -> str:
         '1-2'
         >>> _normalise_amount("1 1/2")
         '1 1/2'
+        >>> _normalise_amount("1,5")
+        '1,5'
+        >>> _normalise_amount("1,5", extensions=True)
+        '1.5'
+        >>> _normalise_amount("½", extensions=True)
+        '1/2'
     """
     text = text.strip()
     # "=" locks the quantity so it does not scale; the lock is not modelled
     text = text.removeprefix("=").strip()
-    for char, fraction in _VULGAR_FRACTIONS.items():
-        text = text.replace(char, fraction)
+    if extensions:
+        for char, fraction in _VULGAR_FRACTIONS.items():
+            text = text.replace(char, fraction)
     # An en or em dash is what phones and word processors type for a range
     text = text.replace("\u2013", "-").replace("\u2014", "-")
     text = re.sub(r"\s*-\s*", "-", text)
     # "1,5" is a decimal comma, anything else with a comma stays as written
-    if re.fullmatch(r"\d+,\d+", text):
+    if extensions and re.fullmatch(r"\d+,\d+", text):
         text = text.replace(",", ".")
     return text
 
@@ -1414,8 +1424,15 @@ class CooklangParser:
                 the ingredient or cookware as optional. "@? thyme" is not
                 matched, the marker must not be followed by a space.
         """
-        sigil = "[" + re.escape(qualifier) + _fullwidth(qualifier) + "]"
-        marker = r"(?:[?？](?=\S))?" if optional else ""
+        # Everything the grammar defines is matched always; the full-width
+        # signs a CJK keyboard types are part of the "extensions" setting.
+        ext = self.settings.extensions
+        sigil = (
+            "[" + re.escape(qualifier) + (_fullwidth(qualifier) if ext else "") + "]"
+        )
+        marker = r"(?:[?？](?=\S))?" if (optional and ext) else ""
+        if optional and not ext:
+            marker = r"(?:\?(?=\S))?"
         # Combining marks from the combining diacritical marks, the extended
         # and supplement blocks, the Cyrillic/Arabic combining marks and the
         # half marks: accents without a precomposed form stay decomposed.
@@ -1434,18 +1451,26 @@ class CooklangParser:
         # everything before the "%" is the quantity and everything after it
         # is the unit, so "fl oz" and "°C" work as well as "克". A brace that
         # carries no "%" at all is a text quantity ("{to taste}", "{2-few}").
-        amount = r"[^}｝%％]*"
-        unit = r"[^}｝]*"
+        amount = r"[^}｝%％]*" if ext else r"[^}%]*"
+        unit = r"[^}｝]*" if ext else r"[^}]*"
         # A preparation is free text as well: "finely-chopped", "cut into
         # 2-3 cm pieces", "zacht gekookt, fijngehakt", "d'oignon doux".
-        preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"，、]+"
+        preparation = (
+            r"[\w\s.,;:'’&+/\-–—" + combining + r"，、]+"
+            if ext
+            else r"[\w\s.,;:'’&+/\-–—" + combining + r"]+"
+        )
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
-        regex_pattern += "[{｛]" + f"(?P<amount>{amount})"
-        regex_pattern += "(?:[%％]" + f"(?P<unit>{unit}))?"
-        regex_pattern += "[}｝]"
-        regex_pattern += "(?:[(（](?P<shorthand>" + preparation + ")[)）])?"
+        open_brace, close_brace = ("[{｛]", "[}｝]") if ext else (r"\{", r"\}")
+        percent = "[%％]" if ext else "%"
+        open_paren, close_paren = ("[(（]", "[)）]") if ext else (r"\(", r"\)")
+        regex_pattern += open_brace + f"(?P<amount>{amount})"
+        regex_pattern += "(?:" + percent + f"(?P<unit>{unit}))?"
+        regex_pattern += close_brace
+        regex_pattern += "(?:" + open_paren + "(?P<shorthand>" + preparation + ")"
+        regex_pattern += close_paren + ")?"
         regex_pattern += ")"
         if also_simple:
             regex_pattern += "|(?:"
@@ -1463,7 +1488,8 @@ class CooklangParser:
         self.comment_inline_pattern = re.compile(r"--(.*)$", re.MULTILINE)
         self.comment_block_pattern = re.compile(r"\[-\s*(.*?)\s*-\]", re.DOTALL)
         self.note_pattern = re.compile(r"^>\s*(.*)$", re.MULTILINE)
-        self.section_pattern = re.compile(r"^([=＝]+)\s*(.*?)\s*([=＝]*)$")
+        equals = "[=＝]" if self.settings.extensions else "="
+        self.section_pattern = re.compile(rf"^({equals}+)\s*(.*?)\s*({equals}*)$")
 
     def parse(self, text: str) -> Recipe:
         """Parse Cooklang text and return a Recipe object"""
@@ -1660,7 +1686,9 @@ class CooklangParser:
         name = match.group("name").strip()
 
         quantity_str = (
-            _normalise_amount(match.group("amount")) if match.group("amount") else None
+            _normalise_amount(match.group("amount"), self.settings.extensions)
+            if match.group("amount")
+            else None
         )
         unit = (match.group("unit") or "").strip() or None
         # Handle both preparation syntaxes
@@ -1690,7 +1718,9 @@ class CooklangParser:
         """Create a Timer object from a regex match"""
         name = match.group("name").strip() if match.group("name") else None
         duration_str = (
-            _normalise_amount(match.group("amount")) if match.group("amount") else None
+            _normalise_amount(match.group("amount"), self.settings.extensions)
+            if match.group("amount")
+            else None
         )
         unit = (match.group("unit") or "").strip() or None
 

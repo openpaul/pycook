@@ -24,6 +24,17 @@ def ingredients(parser: CooklangParser, text: str) -> list[tuple]:
     return [(i.name, i.quantity, i.unit) for i in parser.parse(text).ingredients]
 
 
+@pytest.fixture
+def extended() -> CooklangParser:
+    """Parser with RecipeSettings.extensions on.
+
+    The Cooklang grammar has no full-width signs, decimal comma or vulgar
+    fractions, so those are extensions a caller opts into. Plain
+    CooklangParser() follows the grammar.
+    """
+    return CooklangParser(settings=RecipeSettings(extensions=True))
+
+
 # ---------------------------------------------------------------------------
 # Names with characters real recipes use
 #
@@ -114,11 +125,6 @@ def test_combining_mark_without_precomposed_form():
 @pytest.mark.parametrize(
     "text, expected",
     [
-        # decimal comma, as written in most of Europe and Latin America
-        ("@milk{1,5%l}", ("milk", 1.5, "l")),
-        # vulgar fractions, common in English cookbooks
-        ("@salt{½%tsp}", ("salt", "1/2", "tsp")),
-        ("@water{⅓%cup}", ("water", "1/3", "cup")),
         # mixed numbers, named by the spec
         ("@garlic{1 1/2%cloves}", ("garlic", "1 1/2", "cloves")),
         # ranges: hyphen, en dash, em dash and spaces are all the same range
@@ -130,6 +136,39 @@ def test_combining_mark_without_precomposed_form():
     ],
 )
 def test_quantity_formats(text, expected):
+    assert ingredients(CooklangParser(), text) == [expected]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # a decimal comma, as written in most of Europe and Latin America
+        ("@milk{1,5%l}", ("milk", 1.5, "l")),
+        # vulgar fractions, common in English cookbooks
+        ("@salt{½%tsp}", ("salt", "1/2", "tsp")),
+        ("@water{⅓%cup}", ("water", "1/3", "cup")),
+    ],
+)
+def test_quantity_extensions(extended, text, expected):
+    assert ingredients(extended, text) == [expected]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # not numbers to the grammar, so they stay the text they are written as
+        ("@milk{1,5%l}", ("milk", "1,5", "l")),
+        ("@salt{½%tsp}", ("salt", "½", "tsp")),
+        ("@water{⅓%cup}", ("water", "⅓", "cup")),
+        # no "%" means no unit: the braces hold a text quantity
+        ("@water{170ml}", ("water", "170ml", None)),
+        ("@salt{pinch}", ("salt", "pinch", None)),
+        ("@chilli flakes{1-2 handfuls}", ("chilli flakes", "1-2 handfuls", None)),
+        ("@chilli flakes{2-few}", ("chilli flakes", "2-few", None)),
+    ],
+)
+def test_quantities_as_the_grammar_reads_them(text, expected):
+    """The grammar splits quantity and unit at "%" and nothing else."""
     assert ingredients(CooklangParser(), text) == [expected]
 
 
@@ -214,6 +253,13 @@ def test_read_cook_with_byte_order_mark(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_full_width_markup_is_not_part_of_the_grammar():
+    """Without the extension, a full-width sign is plain text."""
+    recipe = CooklangParser().parse("＠盐{10%克}")
+    assert recipe.ingredients == []
+    assert recipe.steps[0].text == "＠盐{10%克}"
+
+
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -223,8 +269,8 @@ def test_read_cook_with_byte_order_mark(tmp_path):
         ("＠酱油{1%大さじ}", ("酱油", 1, "大さじ")),
     ],
 )
-def test_full_width_sigils(text, expected):
-    recipe = CooklangParser().parse(text)
+def test_full_width_sigils(extended, text, expected):
+    recipe = extended.parse(text)
     if text.startswith("＃"):
         assert [(c.name, c.quantity) for c in recipe.cookware] == [("锅", None)]
     else:
@@ -239,13 +285,13 @@ def test_full_width_sigils(text, expected):
         ("@海老{2}（殻をむく）", ("海老", 2, "殻をむく")),
     ],
 )
-def test_full_width_preparations(text, expected):
-    ingredient = CooklangParser().parse(text).ingredients[0]
+def test_full_width_preparations(extended, text, expected):
+    ingredient = extended.parse(text).ingredients[0]
     assert (ingredient.name, ingredient.quantity, ingredient.preparation) == expected
 
 
-def test_full_width_timer():
-    timers = CooklangParser().parse("＠盐{1%克}を入れて～{10%分}煮る。").timers
+def test_full_width_timer(extended):
+    timers = extended.parse("＠盐{1%克}を入れて～{10%分}煮る。").timers
     assert [(t.name, t.duration, t.unit) for t in timers] == [(None, 10, "分")]
 
 
