@@ -1,15 +1,13 @@
 """Tests for the language and script assumptions the parser makes.
 
 Recipes are written in every language, so nothing here may depend on the
-input being ASCII or English. Each block below documents one assumption and
-is marked ``xfail(strict=True)`` until the matching fix lands: the marker is
-dropped in the commit that fixes the behaviour, so a block can never start
-passing by accident.
+input being ASCII or English. Each block below documents one assumption the
+parser used to make, and the cases it must handle now.
 
 Every case is checked against the desired output, not against the current
-one. Most failures are silent - a braced form that does not match falls back
-to the braced-less form, so the ingredient keeps a truncated name and loses
-its quantity with no warning.
+one. Most of the bugs were silent - a braced form that did not match fell
+back to the braced-less form, so the ingredient kept a truncated name and
+lost its quantity with no warning.
 """
 
 import unicodedata
@@ -328,7 +326,6 @@ def test_latex_document_title_is_configurable(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="str.title() mangles non-English filenames")
 @pytest.mark.parametrize(
     "filename, expected",
     [

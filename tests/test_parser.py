@@ -242,7 +242,7 @@ def test_read_cook():
 
     recipe_no_title = read_cook(no_title, infer_title=True)
     assert isinstance(recipe_no_title, Recipe)
-    assert recipe_no_title.title == "No Title"
+    assert recipe_no_title.title == "No title"
 
 
 def test_to_latex():

@@ -1753,7 +1753,12 @@ def read_cook(
         raise ValueError(f"Error parsing Cooklang file: {e}")
 
     if infer_title and not recipe.title:
-        recipe.title = file_path.stem.replace("_", " ").replace("-", " ").title()
+        # Keep the spelling of the file name. str.title() capitalises every
+        # word, so it would turn "poulet à l'ail" into "Poulet À L'Ail" and
+        # "dashi-パック" into "Dashi パック"; only the underscore reads as a
+        # space, and only the first letter is capitalised.
+        title = file_path.stem.replace("_", " ")
+        recipe.title = title[:1].upper() + title[1:]
 
     if search_image:
         image_path = find_related_image(file_path)
