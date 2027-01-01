@@ -1158,6 +1158,70 @@ class Recipe:
         return result
 
 
+# Vulgar fractions a printed cookbook uses instead of "1/2".
+_VULGAR_FRACTIONS = {
+    "½": "1/2",
+    "⅓": "1/3",
+    "⅔": "2/3",
+    "¼": "1/4",
+    "¾": "3/4",
+    "⅕": "1/5",
+    "⅖": "2/5",
+    "⅗": "3/5",
+    "⅘": "4/5",
+    "⅙": "1/6",
+    "⅚": "5/6",
+    "⅐": "1/7",
+    "⅛": "1/8",
+    "⅜": "3/8",
+    "⅝": "5/8",
+    "⅞": "7/8",
+    "⅑": "1/9",
+    "⅒": "1/10",
+}
+
+# A quantity starts with a digit or a vulgar fraction and may continue with
+# digits, a decimal separator, a fraction slash, a thousands would-be space
+# and any of the dash characters used for ranges.
+_AMOUNT_START = "[0-9" + "".join(_VULGAR_FRACTIONS) + "]"
+_AMOUNT_REST = r"[\d.,/\s\u2013\u2014-]"
+
+
+def _normalise_amount(text: str) -> str:
+    """Normalise a quantity to the plain form the rest of the parser expects.
+
+    Handles the formats the Cooklang spec allows and the ones other locales
+    and keyboards produce: a locked quantity, vulgar fractions, en and em
+    dash ranges with optional spaces, and a decimal comma.
+
+    Examples:
+        >>> _normalise_amount("1,5")
+        '1.5'
+        >>> _normalise_amount("½")
+        '1/2'
+        >>> _normalise_amount("2 - 3")
+        '2-3'
+        >>> _normalise_amount("2–3")
+        '2-3'
+        >>> _normalise_amount("=1-2")
+        '1-2'
+        >>> _normalise_amount("1 1/2")
+        '1 1/2'
+    """
+    text = text.strip()
+    # "=" locks the quantity so it does not scale; the lock is not modelled
+    text = text.removeprefix("=").strip()
+    for char, fraction in _VULGAR_FRACTIONS.items():
+        text = text.replace(char, fraction)
+    # An en or em dash is what phones and word processors type for a range
+    text = text.replace("\u2013", "-").replace("\u2014", "-")
+    text = re.sub(r"\s*-\s*", "-", text)
+    # "1,5" is a decimal comma, anything else with a comma stays as written
+    if re.fullmatch(r"\d+,\d+", text):
+        text = text.replace(",", ".")
+    return text
+
+
 def _parse_number(value: str, fractions: bool = False) -> int | float | str:
     """Parse a string value into a number, handling fractions if enabled.
 
@@ -1274,10 +1338,13 @@ class CooklangParser:
         # A preparation is free text as well: "finely-chopped", "cut into
         # 2-3 cm pieces", "zacht gekookt, fijngehakt", "d'oignon doux".
         preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"]+"
+        # A quantity may be locked with "=", and written with a decimal comma,
+        # a vulgar fraction, a mixed number or a range with any dash.
+        amount = r"=?\s*" + _AMOUNT_START + _AMOUNT_REST + "*"
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
-        regex_pattern += r"{(?P<amount>[\d.\/\-]+)?%*(?P<unit>" + unit + r")?}"
+        regex_pattern += r"{(?P<amount>" + amount + ")?%*(?P<unit>" + unit + r")?}"
         regex_pattern += r"(?:\((?P<shorthand>" + preparation + r")\))?)"
         if also_simple:
             regex_pattern += "|(?:"
@@ -1491,7 +1558,9 @@ class CooklangParser:
 
         name = match.group("name").strip()
 
-        quantity_str = match.group("amount") if match.group("amount") else None
+        quantity_str = (
+            _normalise_amount(match.group("amount")) if match.group("amount") else None
+        )
         unit = match.group("unit") if match.group("unit") else None
         # Handle both preparation syntaxes
         preparation = match.group("shorthand")
@@ -1519,7 +1588,9 @@ class CooklangParser:
     def _create_timer_from_match(self, match) -> Timer:
         """Create a Timer object from a regex match"""
         name = match.group("name").strip() if match.group("name") else None
-        duration_str = match.group("amount") if match.group("amount") else None
+        duration_str = (
+            _normalise_amount(match.group("amount")) if match.group("amount") else None
+        )
         unit = match.group("unit") if match.group("unit") else None
 
         duration = None

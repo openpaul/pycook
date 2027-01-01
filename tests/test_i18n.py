@@ -113,7 +113,6 @@ def test_combining_mark_without_precomposed_form():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="amount pattern only accepts [\\d./-]")
 @pytest.mark.parametrize(
     "text, expected",
     [
