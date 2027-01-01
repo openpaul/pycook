@@ -206,6 +206,23 @@ def test_block_comment_swallows_inline_comment(parser):
 # ---------------------------------------------------------------------------
 
 
+def test_metadata_key_with_white_space_before_the_colon(parser):
+    """The spec reads "cooking time    :30 mins" as a key and a value.
+
+    YAML alone calls that one scalar, so the parser has a lenient fallback.
+    """
+    recipe = parser.parse("---\ncooking time    :30 mins\n---\n\nCook @salt{1%g}.")
+    assert recipe.metadata == {"cooking time": "30 mins"}
+
+
+def test_metadata_that_is_not_a_mapping_does_not_crash(parser):
+    """A front matter with no key at all is empty metadata, not an error."""
+    recipe = parser.parse("---\njust a line\n---\n\nCook @salt{1%g}.")
+    assert recipe.metadata == {}
+    assert recipe.title is None
+    assert [i.name for i in recipe.ingredients] == ["salt"]
+
+
 def test_metadata_front_matter(parser):
     recipe = parser.parse(
         "---\n"
@@ -242,6 +259,35 @@ def test_cookware_multiword(parser):
     assert [(c.name, c.quantity) for c in recipe.cookware] == [("potato masher", None)]
 
 
+def test_cookware_quantity_is_displayed(parser):
+    """conventions.md: a cookware range such as "#ramekins{4-6}" is shown."""
+    recipe = parser.parse("Divide the batter between #ramekins{4-6}.")
+    assert [(c.name, c.quantity) for c in recipe.cookware] == [("ramekins", "4-6")]
+    markdown = recipe.to_markdown()
+    assert "*4-6 ramekins*" in markdown
+    assert "*4-6 ramekins*" in recipe.steps[0].to_markdown()
+
+
+def test_cookware_takes_no_preparation(parser):
+    """The grammar gives a preparation to ingredients only.
+
+    After "#name{}" the parentheses are plain step text: they belong to the
+    step and stay as written. "préparation" is not a cookware attribute.
+    """
+    step = parser.parse(
+        "Cut rings with a smaller #round cutter{}(1-1.5cm diameter) to serve."
+    ).steps[0]
+    assert [(c.name, c.quantity) for c in step.cookware] == [("round cutter", None)]
+    assert step.to_plain_text() == (
+        "Cut rings with a smaller round cutter(1-1.5cm diameter) to serve."
+    )
+    assert step.to_markdown() == (
+        "Cut rings with a smaller *round cutter*(1-1.5cm diameter) to serve."
+    )
+    assert "(1-1.5cm diameter)" in step.to_html()
+    assert "(1-1.5cm diameter)" in step.to_latex()
+
+
 # ---------------------------------------------------------------------------
 # Timers
 # ---------------------------------------------------------------------------
@@ -270,6 +316,16 @@ def test_timer_with_name(parser):
     assert recipe.timers[0].duration == 3
     assert recipe.timers[0].unit == "minutes"
     assert isinstance(recipe.steps[0].tokens[-2], TimerToken)
+
+
+def test_timer_takes_no_preparation(parser):
+    """As for cookware, the grammar has no preparation rule for a timer."""
+    step = parser.parse("Roast for ~roast{5%min}(uncovered) and rest.").steps[0]
+    assert [(t.name, t.duration, t.unit) for t in step.timers] == [("roast", 5, "min")]
+    assert step.to_plain_text() == "Roast for 5 min(uncovered) and rest."
+    assert step.to_markdown() == "Roast for **5 min**(uncovered) and rest."
+    assert "(uncovered)" in step.to_html()
+    assert "(uncovered)" in step.to_latex()
 
 
 # ---------------------------------------------------------------------------
@@ -338,6 +394,27 @@ def test_short_hand_preparation(parser):
     markdown = recipe.to_markdown()
     assert "*(peeled and finely chopped)*" in markdown
     assert "- 1 onion (peeled and finely chopped)" in markdown
+
+
+def test_sigil_followed_by_white_space_is_not_markup(parser):
+    """The grammar starts a name with a character that is not white space."""
+    recipe = parser.parse("Message @ example{} and # 10{}")
+    assert recipe.ingredients == []
+    assert recipe.cookware == []
+    assert recipe.steps[0].text == "Message @ example{} and # 10{}"
+
+
+def test_reporting_off_an_optional_marker_needs_no_space(parser):
+    """A "?" straight after the sigil is the marker, never part of a name."""
+    recipe = parser.parse("@? thyme{}")
+    assert recipe.ingredients == []
+    assert recipe.steps[0].text == "@? thyme{}"
+
+
+def test_name_takes_any_character_that_is_not_markup(parser):
+    """A name is "any character but white space, {, @, # and ~"."""
+    recipe = parser.parse("@🧂{1}, @sel & poivre{} and @l'ail{2%g}")
+    assert [i.name for i in recipe.ingredients] == ["🧂", "sel & poivre", "l'ail"]
 
 
 def test_short_hand_preparation_single_word(parser):

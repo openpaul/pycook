@@ -36,7 +36,23 @@ Examples:
     >>> print(recipe.title) # doctest: +SKIP
 """
 
+from .models import Comment, Cookware, Ingredient, Note, Section, Timer
 from .parser import CooklangParser, Recipe, latex_document, read_cook
+from .settings import RecipeSettings
+from .tokens import Step
 
 __version__ = "2.2.1"
-__all__ = ["CooklangParser", "Recipe", "latex_document", "read_cook"]
+__all__ = [
+    "Comment",
+    "CooklangParser",
+    "Cookware",
+    "Ingredient",
+    "Note",
+    "Recipe",
+    "RecipeSettings",
+    "Section",
+    "Step",
+    "Timer",
+    "latex_document",
+    "read_cook",
+]
