@@ -1180,12 +1180,6 @@ _VULGAR_FRACTIONS = {
     "⅒": "1/10",
 }
 
-# A quantity starts with a digit or a vulgar fraction and may continue with
-# digits, a decimal separator, a fraction slash, a thousands would-be space
-# and any of the dash characters used for ranges.
-_AMOUNT_START = "[0-9" + "".join(_VULGAR_FRACTIONS) + "]"
-_AMOUNT_REST = r"[\d.,/\s\u2013\u2014-]"
-
 
 def _normalise_amount(text: str) -> str:
     """Normalise a quantity to the plain form the rest of the parser expects.
@@ -1331,20 +1325,21 @@ class CooklangParser:
         # even after NFC normalisation (Cyrillic и + U+0301, for instance).
         name = r"(?:[\w\s'’&+()/\\" + combining + r"-]|\.(?!\s))"
         quantifier = "+" if required_name else "*"
-        # Units are free text, so they may be written in any script:
-        # [^\W\d_] matches Unicode letters (e.g. 克 or 毫升) but no digits
-        # or underscore, which keeps "@salt{1}" and "@x{1%2}" unambiguous.
-        unit = r"[^\W\d_]+"
+        # What is inside the braces is free text, as the README promises:
+        # everything before the "%" is the quantity and everything after it
+        # is the unit, so "fl oz" and "°C" work as well as "克". A brace that
+        # carries no "%" at all is a text quantity ("{to taste}", "{2-few}").
+        amount = r"[^}%]*"
+        unit = r"[^}]*"
         # A preparation is free text as well: "finely-chopped", "cut into
         # 2-3 cm pieces", "zacht gekookt, fijngehakt", "d'oignon doux".
         preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"]+"
-        # A quantity may be locked with "=", and written with a decimal comma,
-        # a vulgar fraction, a mixed number or a range with any dash.
-        amount = r"=?\s*" + _AMOUNT_START + _AMOUNT_REST + "*"
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
-        regex_pattern += r"{(?P<amount>" + amount + ")?%*(?P<unit>" + unit + r")?}"
+        regex_pattern += "{" + f"(?P<amount>{amount})"
+        regex_pattern += "(?:%" + f"(?P<unit>{unit}))?"
+        regex_pattern += "}"
         regex_pattern += r"(?:\((?P<shorthand>" + preparation + r")\))?)"
         if also_simple:
             regex_pattern += "|(?:"
@@ -1561,7 +1556,7 @@ class CooklangParser:
         quantity_str = (
             _normalise_amount(match.group("amount")) if match.group("amount") else None
         )
-        unit = match.group("unit") if match.group("unit") else None
+        unit = (match.group("unit") or "").strip() or None
         # Handle both preparation syntaxes
         preparation = match.group("shorthand")
         quantity = None
@@ -1591,7 +1586,7 @@ class CooklangParser:
         duration_str = (
             _normalise_amount(match.group("amount")) if match.group("amount") else None
         )
-        unit = match.group("unit") if match.group("unit") else None
+        unit = (match.group("unit") or "").strip() or None
 
         duration = None
         if duration_str:

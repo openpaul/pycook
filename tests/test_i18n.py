@@ -159,7 +159,6 @@ def test_quantity_formats_that_already_work(text, expected):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="unit pattern only accepts letters")
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -172,7 +171,6 @@ def test_units_that_are_not_plain_letters(text, expected):
     assert ingredients(CooklangParser(), text) == [expected]
 
 
-@pytest.mark.xfail(strict=True, reason="non-numeric braces fall back to the name only")
 @pytest.mark.parametrize(
     "text, expected",
     [
