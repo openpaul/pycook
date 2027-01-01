@@ -101,6 +101,41 @@ def _inline_markdown_to_latex(text: str) -> str:
     return text
 
 
+# Appended to an optional ingredient or cookware in every renderer.
+_DEFAULT_OPTIONAL_MARKER = "(optional)"
+
+
+@dataclass
+class RecipeSettings:
+    """Settings that affect recipe parsing and rendering.
+
+    The defaults align with the Cooklang specification and are English,
+    because the library cannot know which language a recipe is written in.
+    Recipes are written in every language, so the strings a renderer emits
+    can be translated and handed to the parser:
+    ``CooklangParser(settings=RecipeSettings(ingredients_heading="Zutaten"))``.
+
+    Attributes:
+        ignore_section_depth: Render every section at the same level.
+        ingredients_heading: Heading of the ingredients list.
+        equipment_heading: Heading of the cookware list.
+        instructions_heading: Heading of the steps.
+        optional_marker: Marker appended to an optional ingredient or
+            cookware, parentheses included.
+        default_title: Title used when a recipe has none.
+        image_alt_template: HTML alt text for the recipe image, ``{title}``
+            is replaced by the title.
+    """
+
+    ignore_section_depth: bool = True
+    ingredients_heading: str = "Ingredients"
+    equipment_heading: str = "Equipment"
+    instructions_heading: str = "Instructions"
+    optional_marker: str = _DEFAULT_OPTIONAL_MARKER
+    default_title: str = "Recipe"
+    image_alt_template: str = "Recipe Image for {title}"
+
+
 @dataclass
 class Ingredient:
     """Represents a recipe ingredient with optional quantity, unit, and preparation.
@@ -140,6 +175,20 @@ class Ingredient:
     optional: bool = False
 
     def __str__(self) -> str:
+        return self.describe()
+
+    def describe(self, optional_marker: str = _DEFAULT_OPTIONAL_MARKER) -> str:
+        """Render the ingredient as one line of text.
+
+        Args:
+            optional_marker: Marker appended to an optional ingredient.
+
+        Examples:
+            >>> Ingredient("chilli flakes", 1, "pinch", optional=True).describe(
+            ...     "(freiwillig)"
+            ... )
+            '1 pinch chilli flakes (freiwillig)'
+        """
         result = self.name
         if self.quantity:
             result = f"{self.quantity} {self.unit or ''} {result}".strip()
@@ -147,7 +196,7 @@ class Ingredient:
             result += f" ({self.preparation})"
         result = result.replace("  ", " ")
         if self.optional:
-            result += " (optional)"
+            result += f" {optional_marker}"
         return result
 
     def to_latex(self):
@@ -159,8 +208,10 @@ class Ingredient:
         else:
             return f"\\ingredient[{self.quantity}]{{{self.unit or ''}}}{{{self.name}}}"
 
-    def to_html(self, table: bool = True):
-        optional = " (optional)" if self.optional else ""
+    def to_html(
+        self, table: bool = True, optional_marker: str = _DEFAULT_OPTIONAL_MARKER
+    ):
+        optional = f" {optional_marker}" if self.optional else ""
         if table:
             prep = f" ({self.preparation})" if self.preparation else ""
             return f"<tr><td>{self.quantity or ''}</td><td>{self.unit or ''}</td><td>{self.name}{prep}{optional}</td></tr>"
@@ -226,7 +277,19 @@ class Cookware:
     optional: bool = False
 
     def __str__(self) -> str:
-        name = self.name + (" (optional)" if self.optional else "")
+        return self.describe()
+
+    def describe(self, optional_marker: str = _DEFAULT_OPTIONAL_MARKER) -> str:
+        """Render the cookware as one line of text.
+
+        Args:
+            optional_marker: Marker appended to optional cookware.
+
+        Examples:
+            >>> Cookware("splatter guard", optional=True).describe("(freiwillig)")
+            'splatter guard (freiwillig)'
+        """
+        name = self.name + (f" {optional_marker}" if self.optional else "")
         if self.quantity:
             return f"{self.quantity} {name}"
         return name
@@ -344,7 +407,7 @@ class Token:
     start_pos: int
     end_pos: int
 
-    def to_markdown(self) -> str:
+    def to_markdown(self, settings: RecipeSettings | None = None) -> str:
         """Convert to Markdown format.
 
         Returns:
@@ -352,7 +415,7 @@ class Token:
         """
         return self.text
 
-    def to_plain_text(self) -> str:
+    def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
         """Convert to plain text format.
 
         Returns:
@@ -360,7 +423,7 @@ class Token:
         """
         return self.text
 
-    def to_html(self) -> str:
+    def to_html(self, settings: RecipeSettings | None = None) -> str:
         """Convert to HTML format.
 
         Returns:
@@ -368,7 +431,7 @@ class Token:
         """
         return self.text
 
-    def to_latex(self) -> str:
+    def to_latex(self, settings: RecipeSettings | None = None) -> str:
         """Convert to LaTeX format.
 
         Returns:
@@ -412,7 +475,7 @@ class IngredientToken(Token):
 
     ingredient: Ingredient
 
-    def to_markdown(self) -> str:
+    def to_markdown(self, settings: RecipeSettings | None = None) -> str:
         result = f"**{self.ingredient.name}**"
         if self.ingredient.quantity:
             result = f"**{self.ingredient.quantity} {self.ingredient.unit or ''} {self.ingredient.name}**".strip()
@@ -420,23 +483,26 @@ class IngredientToken(Token):
             result += f" *({self.ingredient.preparation})*"
         result = result.replace("  ", " ")
         if self.ingredient.optional:
-            result += " *(optional)*"
+            marker = (settings or RecipeSettings()).optional_marker
+            result += f" *{marker}*"
         return result
 
-    def to_plain_text(self) -> str:
-        return str(self.ingredient)
+    def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
+        marker = (settings or RecipeSettings()).optional_marker
+        return self.ingredient.describe(marker)
 
-    def to_html(self) -> str:
+    def to_html(self, settings: RecipeSettings | None = None) -> str:
         result = f"<strong>{self.ingredient.name}</strong>"
         if self.ingredient.quantity:
             result = f"<strong>{self.ingredient.quantity} {self.ingredient.unit or ''} {self.ingredient.name}</strong>".strip()
         if self.ingredient.preparation:
             result += f" <em>({self.ingredient.preparation})</em>"
         if self.ingredient.optional:
-            result += " <em>(optional)</em>"
+            marker = (settings or RecipeSettings()).optional_marker
+            result += f" <em>{marker}</em>"
         return result
 
-    def to_latex(self) -> str:
+    def to_latex(self, settings: RecipeSettings | None = None) -> str:
         text = ""
         if self.ingredient.quantity:
             text += f"{self.ingredient.quantity} {self.ingredient.unit or ''}"
@@ -469,25 +535,28 @@ class CookwareToken(Token):
 
     cookware: Cookware
 
-    def to_markdown(self) -> str:
+    def to_markdown(self, settings: RecipeSettings | None = None) -> str:
         result = f"*{self.cookware.name}*"
         if self.cookware.optional:
-            result += " *(optional)*"
+            marker = (settings or RecipeSettings()).optional_marker
+            result += f" *{marker}*"
         return result
 
-    def to_plain_text(self) -> str:
-        return str(self.cookware)
+    def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
+        marker = (settings or RecipeSettings()).optional_marker
+        return self.cookware.describe(marker)
 
-    def to_html(self) -> str:
+    def to_html(self, settings: RecipeSettings | None = None) -> str:
         if self.cookware.quantity:
             result = f"<em>{self.cookware.quantity} {self.cookware.name}</em>"
         else:
             result = f"<em>{self.cookware.name}</em>"
         if self.cookware.optional:
-            result += " (optional)"
+            marker = (settings or RecipeSettings()).optional_marker
+            result += f" {marker}"
         return result
 
-    def to_latex(self) -> str:
+    def to_latex(self, settings: RecipeSettings | None = None) -> str:
         if self.cookware.quantity:
             return f"\\textit{{{self.cookware.quantity} {self.cookware.name}}}"
         return f"\\textit{{{self.cookware.name}}}"
@@ -514,16 +583,16 @@ class TimerToken(Token):
 
     timer: Timer
 
-    def to_markdown(self) -> str:
+    def to_markdown(self, settings: RecipeSettings | None = None) -> str:
         return f"**{self.timer}**"
 
-    def to_plain_text(self) -> str:
+    def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
         return str(self.timer)
 
-    def to_html(self) -> str:
+    def to_html(self, settings: RecipeSettings | None = None) -> str:
         return f"<em>{self.timer}</em>" if str(self.timer) else ""
 
-    def to_latex(self) -> str:
+    def to_latex(self, settings: RecipeSettings | None = None) -> str:
         return f"\\textbf{{{self.timer.duration} {self.timer.unit or ''}}}".strip()
 
 
@@ -548,20 +617,20 @@ class CommentToken(Token):
 
     comment: Comment
 
-    def to_markdown(self) -> str:
+    def to_markdown(self, settings: RecipeSettings | None = None) -> str:
         if self.comment.is_block:
             return f"<!-- {self.comment.text} -->"
         return f"*({self.comment.text})*"
 
-    def to_plain_text(self) -> str:
+    def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
         return ""  # Comments don't appear in plain text
 
-    def to_html(self) -> str:
+    def to_html(self, settings: RecipeSettings | None = None) -> str:
         if self.comment.is_block:
             return f"<!-- {self.comment.text} -->"
         return f"<em>({self.comment.text})</em>"
 
-    def to_latex(self) -> str:
+    def to_latex(self, settings: RecipeSettings | None = None) -> str:
         if self.comment.is_block:
             text = self.comment.text.replace("\n", " ")
             return f"% {text}"
@@ -589,16 +658,16 @@ class NoteToken(Token):
 
     note: Note
 
-    def to_markdown(self) -> str:
+    def to_markdown(self, settings: RecipeSettings | None = None) -> str:
         return f"> {self.note.text}"
 
-    def to_plain_text(self) -> str:
+    def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
         return self.note.text
 
-    def to_html(self) -> str:
+    def to_html(self, settings: RecipeSettings | None = None) -> str:
         return f"<blockquote>{self.note.text}</blockquote>"
 
-    def to_latex(self) -> str:
+    def to_latex(self, settings: RecipeSettings | None = None) -> str:
         return f"\\begin{{quote}}\n{self.note.text}\n\\end{{quote}}"
 
 
@@ -630,6 +699,7 @@ class Step:
 
     tokens: list[Token] = field(default_factory=list)
     section: Section | None = None
+    settings: RecipeSettings = field(default_factory=RecipeSettings)
 
     @property
     def text(self) -> str:
@@ -690,7 +760,7 @@ class Step:
         Returns:
             Step as Markdown text with formatting.
         """
-        return "".join(token.to_markdown() for token in self.tokens)
+        return "".join(token.to_markdown(self.settings) for token in self.tokens)
 
     def to_plain_text(self) -> str:
         """Convert to plain text format.
@@ -701,7 +771,7 @@ class Step:
         if self.is_comment:
             return ""
         return _inline_markdown_to_plain(
-            "".join(token.to_plain_text() for token in self.tokens)
+            "".join(token.to_plain_text(self.settings) for token in self.tokens)
         )
 
     def to_html(self) -> str:
@@ -711,7 +781,7 @@ class Step:
             Step as HTML text.
         """
         return _inline_markdown_to_html(
-            "".join(token.to_html() for token in self.tokens)
+            "".join(token.to_html(self.settings) for token in self.tokens)
         )
 
     def to_latex(self) -> str:
@@ -724,7 +794,7 @@ class Step:
         for ingredient in self.ingredients:
             text.append(ingredient.to_latex())
             text.append("\n")
-        tokens = "".join(token.to_latex() for token in self.tokens)
+        tokens = "".join(token.to_latex(self.settings) for token in self.tokens)
         tokens = _replace_special_chars(tokens)
         tokens = _inline_markdown_to_latex(tokens)
         text.append(tokens)
@@ -744,17 +814,6 @@ class Step:
             or (isinstance(token, TextToken) and not token.text.strip())
             for token in self.tokens
         )
-
-
-@dataclass
-class RecipeSettings:
-    """
-    Settings that affect recipe parsing and rendering.
-    The defaults are chosen to align with the Cooklang specification.
-    But can be overridden for specific recipes or use cases.
-    """
-
-    ignore_section_depth: bool = True
 
 
 @dataclass
@@ -893,22 +952,22 @@ class Recipe:
 
         # Add ingredients
         if self.ingredients and include_ingredients:
-            result.append("## Ingredients")
+            result.append(f"## {self.settings.ingredients_heading}")
             result.append("")
             for ingredient in self.ingredients:
-                result.append(f"- {ingredient}")
+                result.append(f"- {ingredient.describe(self.settings.optional_marker)}")
             result.append("")
 
         # Add cookware
         if self.cookware and include_cookware:
-            result.append("## Equipment")
+            result.append(f"## {self.settings.equipment_heading}")
             result.append("")
             for cookware in self.cookware:
-                result.append(f"- {cookware}")
+                result.append(f"- {cookware.describe(self.settings.optional_marker)}")
             result.append("")
 
         if self.sections or (self.steps and include_instructions):
-            result.append("## Instructions")
+            result.append(f"## {self.settings.instructions_heading}")
             result.append("")
         if self.steps and include_instructions:
             current_section = None
@@ -951,7 +1010,11 @@ class Recipe:
     def to_latex(self) -> str:
         """Convert recipe to LaTeX recipe format."""
         results = []
-        title = "\n\\begin{recipe}{" + (self.title or "Recipe") + "}{}\n\n"
+        title = (
+            "\n\\begin{recipe}{"
+            + (self.title or self.settings.default_title)
+            + "}{}\n\n"
+        )
         closing = "\\end{recipe}\n\\cleardoublepage\n\n"
 
         results.append(title)
@@ -1015,22 +1078,29 @@ class Recipe:
             results.append(f"<h1>{self.title}</h1>")
 
         if self.metadata.get("image") or image_path:
+            alt = self.settings.image_alt_template.format(
+                title=self.title or self.settings.default_title
+            )
             results.append(
-                f'<img src="{self.metadata["image"] if not image_path else image_path}" alt="Recipe Image for {self.title or "Recipe"}"/>'
+                f'<img src="{self.metadata["image"] if not image_path else image_path}" alt="{alt}"/>'
             )
 
         # Add Ingredients
         if self.ingredients:
-            results.append("<h2>Ingredients</h2>")
+            results.append(f"<h2>{self.settings.ingredients_heading}</h2>")
 
             results.append("<table><tbody>")
             for ingredient in self.ingredients:
-                results.append(ingredient.to_html(table=True))
+                results.append(
+                    ingredient.to_html(
+                        table=True, optional_marker=self.settings.optional_marker
+                    )
+                )
             results.append("</tbody></table>")
 
         # Add Cookware
         if self.cookware:
-            results.append("<h2>Equipment</h2>")
+            results.append(f"<h2>{self.settings.equipment_heading}</h2>")
             results.append("<ul>")
             for cookware in self.cookware:
                 results.append(f"<li>{cookware}</li>")
@@ -1039,7 +1109,7 @@ class Recipe:
         current_section = None
         current_section_index = -1
         if self.sections or self.steps:
-            results.append("<h2>Instructions</h2>")
+            results.append(f"<h2>{self.settings.instructions_heading}</h2>")
         # Add Instructions
         if self.steps:
             for step in self.steps:
@@ -1306,9 +1376,24 @@ class CooklangParser:
         'oil'
     """
 
-    def __init__(self, ignore_section_depth: bool = True):
-        """Initialize parser and compile regex patterns."""
-        self.settings = RecipeSettings(ignore_section_depth=ignore_section_depth)
+    def __init__(
+        self,
+        ignore_section_depth: bool = True,
+        settings: RecipeSettings | None = None,
+    ):
+        """Initialize parser and compile regex patterns.
+
+        Args:
+            ignore_section_depth: Render every section at the same level,
+                used only when settings is not given.
+            settings: Settings that control parsing and rendering, including
+                the strings a renderer emits. Takes precedence over
+                ignore_section_depth.
+        """
+        if settings is None:
+            self.settings = RecipeSettings(ignore_section_depth=ignore_section_depth)
+        else:
+            self.settings = settings
         self._setup_regex()
 
     def _get_matching_regex(
@@ -1564,7 +1649,7 @@ class CooklangParser:
                         text=remaining_text, start_pos=position, end_pos=len(text)
                     )
                 )
-        return Step(tokens=tokens)
+        return Step(tokens=tokens, settings=self.settings)
 
     def _create_ingredient_from_match(self, match) -> Ingredient:
         """Create an Ingredient object from a regex match"""
@@ -1689,11 +1774,14 @@ def _load_tex_assets() -> list[str]:
     return text_contens
 
 
-def latex_document(recipes: Path | list[Recipe]) -> str:
+def latex_document(
+    recipes: Path | list[Recipe], title: str = "Recipe Collection"
+) -> str:
     """Generate a complete LaTeX document for one or more recipes.
 
     Args:
         recipes: Path to a file or folder or a list of Recipe objects
+        title: Document title, in the language of the recipes
     Returns:
         Complete LaTeX document as a string
     """
@@ -1722,4 +1810,11 @@ def latex_document(recipes: Path | list[Recipe]) -> str:
         else:
             document.append(asset)
         document.append("\n")
-    return "".join(document)
+    # The title of the collection is not one person's, and it is written in
+    # the language of the recipes rather than the language of the asset.
+    return re.sub(
+        r"\\title\{[^}]*\}",
+        lambda _: "\\title{" + title + "}",
+        "".join(document),
+        count=1,
+    )

@@ -272,7 +272,6 @@ def test_output_defaults_stay_english():
     assert "\\begin{recipe}{Recipe}" in CooklangParser().parse("@water{1%l}").to_latex()
 
 
-@pytest.mark.xfail(strict=True, reason="headings and the optional marker are hardcoded")
 def test_localised_headings_and_optional_marker():
     settings = RecipeSettings(
         ingredients_heading="Zutaten",
@@ -297,9 +296,6 @@ def test_localised_headings_and_optional_marker():
     assert "<h2>Zubereitung</h2>" in html
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the fallback title and image alt text are hardcoded"
-)
 def test_localised_fallback_title_and_image_alt():
     settings = RecipeSettings(
         default_title="Rezept", image_alt_template="Rezeptbild für {title}"
@@ -311,9 +307,6 @@ def test_localised_fallback_title_and_image_alt():
     assert 'alt="Rezeptbild für Rezept"' in recipe.to_html(image_path=Path("x.jpg"))
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the LaTeX document title is hardcoded in the asset"
-)
 def test_latex_document_title_is_configurable(tmp_path):
     path = tmp_path / "soup.cook"
     path.write_text("Boil @water{1%l}.", encoding="utf-8")
