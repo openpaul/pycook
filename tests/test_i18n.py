@@ -216,9 +216,6 @@ def test_read_cook_with_byte_order_mark(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="full-width sigils and punctuation are not accepted"
-)
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -236,7 +233,6 @@ def test_full_width_sigils(text, expected):
         assert [(i.name, i.quantity, i.unit) for i in recipe.ingredients] == [expected]
 
 
-@pytest.mark.xfail(strict=True, reason="full-width parentheses are not accepted")
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -250,7 +246,6 @@ def test_full_width_preparations(text, expected):
     assert (ingredient.name, ingredient.quantity, ingredient.preparation) == expected
 
 
-@pytest.mark.xfail(strict=True, reason="full-width timer sigil is not accepted")
 def test_full_width_timer():
     timers = CooklangParser().parse("＠盐{1%克}を入れて～{10%分}煮る。").timers
     assert [(t.name, t.duration, t.unit) for t in timers] == [(None, 10, "分")]

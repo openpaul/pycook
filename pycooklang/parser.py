@@ -1181,6 +1181,26 @@ _VULGAR_FRACTIONS = {
 }
 
 
+def _fullwidth(char: str) -> str:
+    """Return the full-width form of an ASCII character.
+
+    A CJK input method types the full-width block (U+FF01 to U+FF5E) instead
+    of ASCII, and both forms mean the same piece of markup.
+
+    Examples:
+        >>> _fullwidth("@")
+        '＠'
+        >>> _fullwidth("~")
+        '～'
+    """
+    return chr(ord(char) + 0xFEE0) if 0x21 <= ord(char) <= 0x7E else char
+
+
+def _has_optional_marker(markup: str) -> bool:
+    """Return True if the sigil of markup is followed by a "?" marker."""
+    return len(markup) > 1 and markup[1] in "?？"
+
+
 def _normalise_amount(text: str) -> str:
     """Normalise a quantity to the plain form the rest of the parser expects.
 
@@ -1309,8 +1329,8 @@ class CooklangParser:
                 the ingredient or cookware as optional. "@? thyme" is not
                 matched, the marker must not be followed by a space.
         """
-        sigil = re.escape(qualifier)
-        marker = r"(?:\?(?=\S))?" if optional else ""
+        sigil = "[" + re.escape(qualifier) + _fullwidth(qualifier) + "]"
+        marker = r"(?:[?？](?=\S))?" if optional else ""
         # Combining marks from the combining diacritical marks, the extended
         # and supplement blocks, the Cyrillic/Arabic combining marks and the
         # half marks: accents without a precomposed form stay decomposed.
@@ -1329,18 +1349,19 @@ class CooklangParser:
         # everything before the "%" is the quantity and everything after it
         # is the unit, so "fl oz" and "°C" work as well as "克". A brace that
         # carries no "%" at all is a text quantity ("{to taste}", "{2-few}").
-        amount = r"[^}%]*"
-        unit = r"[^}]*"
+        amount = r"[^}｝%％]*"
+        unit = r"[^}｝]*"
         # A preparation is free text as well: "finely-chopped", "cut into
         # 2-3 cm pieces", "zacht gekookt, fijngehakt", "d'oignon doux".
-        preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"]+"
+        preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"，、]+"
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
-        regex_pattern += "{" + f"(?P<amount>{amount})"
-        regex_pattern += "(?:%" + f"(?P<unit>{unit}))?"
-        regex_pattern += "}"
-        regex_pattern += r"(?:\((?P<shorthand>" + preparation + r")\))?)"
+        regex_pattern += "[{｛]" + f"(?P<amount>{amount})"
+        regex_pattern += "(?:[%％]" + f"(?P<unit>{unit}))?"
+        regex_pattern += "[}｝]"
+        regex_pattern += "(?:[(（](?P<shorthand>" + preparation + ")[)）])?"
+        regex_pattern += ")"
         if also_simple:
             regex_pattern += "|(?:"
             regex_pattern += sigil + marker + r"(?P<simple>\w+))"
@@ -1357,7 +1378,7 @@ class CooklangParser:
         self.comment_inline_pattern = re.compile(r"--(.*)$", re.MULTILINE)
         self.comment_block_pattern = re.compile(r"\[-\s*(.*?)\s*-\]", re.DOTALL)
         self.note_pattern = re.compile(r"^>\s*(.*)$", re.MULTILINE)
-        self.section_pattern = re.compile(r"^(=+)\s*(.*?)\s*(=*)$")
+        self.section_pattern = re.compile(r"^([=＝]+)\s*(.*?)\s*([=＝]*)$")
 
     def parse(self, text: str) -> Recipe:
         """Parse Cooklang text and return a Recipe object"""
@@ -1547,7 +1568,7 @@ class CooklangParser:
 
     def _create_ingredient_from_match(self, match) -> Ingredient:
         """Create an Ingredient object from a regex match"""
-        optional = match.group(0).startswith("@?")
+        optional = _has_optional_marker(match.group(0))
         if match.group("simple"):
             return Ingredient(name=match.group("simple").strip(), optional=optional)
 
@@ -1573,7 +1594,7 @@ class CooklangParser:
 
     def _create_cookware_from_match(self, match) -> Cookware:
         """Create a Cookware object from a regex match"""
-        optional = match.group(0).startswith("#?")
+        optional = _has_optional_marker(match.group(0))
         if match.group("simple"):
             return Cookware(name=match.group("simple").strip(), optional=optional)
         name = match.group("name").strip()
