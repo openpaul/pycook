@@ -87,6 +87,14 @@ def test_steps():
             [("black pepper", 1, "g"), ("salt", 1, None)],
         ),
         ("@flour (405) {450%g}", [("flour (405)", 450, "g")]),
+        ("@brown sugar{10%克}", [("brown sugar", 10, "克")]),
+        ("@水{10%毫升}", [("水", 10, "毫升")]),
+        ("@milk{200%мл}", [("milk", 200, "мл")]),
+        ("@fleur de sel{1%prise}", [("fleur de sel", 1, "prise")]),
+        (
+            "Mix @brown sugar{10%g} and @brown sugar{10%克}.",
+            [("brown sugar", 10, "g"), ("brown sugar", 10, "克")],
+        ),
         (
             "Fry the chicken in @vegetable oil{} at ~170–175 °C until golden and cooked through.",
             [("vegetable oil", None, None)],

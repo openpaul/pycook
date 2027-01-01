@@ -56,6 +56,23 @@ def test_ingredient_unit(parser):
     ]
 
 
+def test_ingredient_unit_in_any_script(parser):
+    """Units are free text, so non-ASCII units must not truncate the name."""
+    recipe = parser.parse(
+        "Mix @brown sugar{10%克} with @水{10%毫升} and @milk{200%мл}."
+    )
+    assert [(i.name, i.quantity, i.unit) for i in recipe.ingredients] == [
+        ("brown sugar", 10, "克"),
+        ("水", 10, "毫升"),
+        ("milk", 200, "мл"),
+    ]
+    assert recipe.to_markdown(include_instructions=False).splitlines()[-3:] == [
+        "- 10 克 brown sugar",
+        "- 10 毫升 水",
+        "- 200 мл milk",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Steps
 # ---------------------------------------------------------------------------

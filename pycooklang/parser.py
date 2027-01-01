@@ -1242,10 +1242,15 @@ class CooklangParser:
         # parse while a full stop ending a sentence does not.
         name = r"(?:[\w\s()/\\-]|\.(?!\s))"
         quantifier = "+" if required_name else "*"
+        # Units are free text, so they may be written in any script:
+        # [^\W\d_] matches Unicode letters (e.g. 克 or 毫升) but no digits
+        # or underscore, which keeps "@salt{1}" and "@x{1%2}" unambiguous.
+        unit = r"[^\W\d_]+"
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
-        regex_pattern += r"{(?P<amount>[\d.\/\-]+)?%*(?P<unit>[A-Za-z]+)?}(?:\((?P<shorthand>[\w\s.:]+)\))?)"
+        regex_pattern += r"{(?P<amount>[\d.\/\-]+)?%*(?P<unit>" + unit + r")?}"
+        regex_pattern += r"(?:\((?P<shorthand>[\w\s.:]+)\))?)"
         if also_simple:
             regex_pattern += "|(?:"
             regex_pattern += sigil + marker + r"(?P<simple>\w+))"
