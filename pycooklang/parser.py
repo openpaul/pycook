@@ -265,7 +265,12 @@ class CooklangParser:
 
         self.comment_inline_pattern = re.compile(r"--(.*)$", re.MULTILINE)
         self.comment_block_pattern = re.compile(r"\[-\s*(.*?)\s*-\]", re.DOTALL)
-        self.note_pattern = re.compile(r"^>\s*(.*)$", re.MULTILINE)
+        # Inside a note the comments are removed before anything else is read,
+        # the one that starts first winning: "[- a -- b -]" is one comment.
+        self.comment_any_pattern = re.compile(r"--[^\n]*|\[-[\s\S]*?-]")
+        # The white space after the marker stays on its line: a greedy "\s*"
+        # swallows the line break of a bare ">" and eats the next line too.
+        self.note_pattern = re.compile(r"^>[ \t]*(.*)$", re.MULTILINE)
         self.section_pattern = re.compile(r"^([=＝]+)\s*(.*?)\s*([=＝]*)$")
 
     def parse(self, text: str) -> Recipe:
@@ -372,10 +377,35 @@ class CooklangParser:
             timer = self._create_timer_from_match(match)
             all_matches.append((match.start(), match.end(), timer, match.group(0)))
 
-        # Find notes
+        # Find notes. A note is one paragraph: the spec joins consecutive
+        # ">" lines into one, dropping the markers, so formatting can run
+        # from one line into the next ("*very" then "> important*").
+        note_groups: list[list] = []
         for match in self.note_pattern.finditer(text):
-            note = Note(text=match.group(1).strip())
-            all_matches.append((match.start(), match.end(), note, match.group(0)))
+            gap = text[note_groups[-1][1] : match.start()] if note_groups else ""
+            if note_groups and "\n" in gap and not gap.strip():
+                group = note_groups[-1]
+                group[1] = match.end()
+                group[2].append(match.group(1).strip())
+                group[3].append(match.group(0))
+            else:
+                note_groups.append(
+                    [
+                        match.start(),
+                        match.end(),
+                        [match.group(1).strip()],
+                        [match.group(0)],
+                    ]
+                )
+        for start, end, lines, raw_lines in note_groups:
+            # A comment inside a note goes like anywhere else: the grammar
+            # finds comments first, whichever starts leftmost, and the note
+            # keeps the white space around the hole they leave.
+            text_lines = self.comment_any_pattern.sub(
+                "", " ".join(line for line in lines if line)
+            )
+            note = Note(text=text_lines.strip())
+            all_matches.append((start, end, note, "\n".join(raw_lines)))
 
         # Find inline comments
         for match in self.comment_inline_pattern.finditer(text):

@@ -384,6 +384,48 @@ def test_note(parser):
     assert recipe.to_markdown().endswith("> Don't burn the roux!")
 
 
+def test_consecutive_note_lines_make_one_note(parser):
+    """The spec: "Consecutive > lines make one note", joined as a paragraph."""
+    step = parser.parse("> line one\n> line two").steps[0]
+    assert [note.text for note in step.notes] == ["line one line two"]
+    assert len(step.tokens) == 1
+    assert step.to_markdown() == "> line one line two"
+    assert step.to_html() == "<blockquote>line one line two</blockquote>"
+    assert step.to_latex().count("\\begin{quote}") == 1
+    assert step.to_plain_text() == "line one line two"
+
+
+def test_note_with_a_bare_marker_keeps_the_next_line(parser):
+    """A greedy "\\s*" after the marker used to swallow the line break."""
+    step = parser.parse("> first\n>\n> third").steps[0]
+    assert [note.text for note in step.notes] == ["first third"]
+
+
+def test_note_formatting_runs_across_lines(parser):
+    """Markers are dropped and the lines joined before formatting is read."""
+    step = parser.parse("> *very\n> important*").steps[0]
+    assert step.to_html() == "<blockquote><em>very important</em></blockquote>"
+    assert step.to_markdown() == "> *very important*"
+
+
+def test_notes_separated_by_a_blank_line_stay_separate(parser):
+    recipe = parser.parse("> a\n\n> b\n\nAdd @salt{}.")
+    assert [note.text for step in recipe.steps for note in step.notes] == ["a", "b"]
+    assert len(recipe.steps) == 3
+
+
+def test_comment_inside_a_note_is_removed(parser):
+    """Canonical testNoteCommentInsideFormatting: "Use  herbs", emphasis."""
+    step = parser.parse("> *Use [- fresh -] herbs*").steps[0]
+    assert step.notes[0].text == "*Use  herbs*"
+    assert step.to_html() == "<blockquote><em>Use  herbs</em></blockquote>"
+
+
+def test_comment_in_a_note_swallows_what_it_covers(parser):
+    assert parser.parse("> a tip -- for me").steps[0].notes[0].text == "a tip"
+    assert parser.parse("> [- a -- b -] kept").steps[0].notes[0].text == "kept"
+
+
 # ---------------------------------------------------------------------------
 # Sections
 # ---------------------------------------------------------------------------

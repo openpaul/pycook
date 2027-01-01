@@ -82,7 +82,7 @@ for name, test in yaml.safe_load(open("canonical.yaml"))["tests"].items():
         print("FAIL", name)
 ```
 
-## Remaining 53 failures, grouped by the PR that would fix them
+## Remaining 49 failures, grouped by the PR that would fix them
 
 ### 1. Quantity model: defaults, fractions, ranges
 
@@ -126,12 +126,22 @@ This is the PR that makes amounts multipliable, and it is where a locale or
 `½` as text (see `testQuantityDigitalString` for how text quantities look), so
 reading them as numbers has to be opt-in.
 
-### 2. Comments and notes are not steps
+### 2. Notes are not steps
 
-A line holding only a comment is a blank line for the spec, and notes belong in
-a separate `notes` list. Today both become steps holding a token:
-`testCommentsWithIngredients`, `testNoteFormatting`, `testNoteMultipleLines`,
-`testNoteFormattingAcrossLines`.
+A line holding only a comment is a blank line for the spec, and a note belongs
+in a separate `notes` list, each note a list of text runs that carry `strong`,
+`emphasis` and `link` where they apply. We keep a note as a step holding a note
+token, so the runs never appear in the tree. The canonical tests cannot see
+that difference — they compare `steps` alone — but the shape is ours, not the
+spec's.
+
+A note paragraph itself is now read the way the spec describes: consecutive
+`>` lines are one note, the markers dropped and the lines joined, so
+`testNoteMultipleLines`, `testNoteFormatting` and `testNoteFormattingAcrossLines`
+pass, and a comment inside a note is removed like anywhere else
+(`testNoteCommentInsideFormatting`, which expects the text `"Use  herbs"`).
+Before that, the two lines left a stray newline in the step and put two
+blockquotes on the page. The serving is unchanged: a note is still a step here.
 
 Separate from that, and fixed: a comment used to be *rendered*. The spec says
 "The comments are removed, and the rest is parsed after that", and the

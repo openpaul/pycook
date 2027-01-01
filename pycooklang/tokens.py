@@ -387,6 +387,19 @@ class Step:
             token.comment for token in self.tokens if isinstance(token, CommentToken)
         ]
 
+    @property
+    def notes(self) -> list[Note]:
+        """Get the notes this step holds, one per note paragraph.
+
+        A note is the part of the recipe written for the reader, unlike a
+        comment: consecutive ">" lines make one note and are joined, so a
+        paragraph of them yields a single Note.
+
+        Returns:
+            List of Note objects found in this step's tokens.
+        """
+        return [token.note for token in self.tokens if isinstance(token, NoteToken)]
+
     def to_markdown(self) -> str:
         """Convert to Markdown format.
 
