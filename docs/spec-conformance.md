@@ -25,12 +25,17 @@ Measured with `tests/canonical.yaml` version 10 on branch
 
 ```
 pycooklang 2.2.1 (main)              42 / 99
-fix/multilingual-parsing             46 / 99     no regressions
+fix/multilingual-parsing             50 / 99     no regressions
 ```
 
 Fixed on that branch: `testQuantityAsText`,
 `testIngredientExplicitUnitsWithSpaces`, `testEquipmentQuantityOneWord`,
-`testEquipmentQuantityMultipleWords`.
+`testEquipmentQuantityMultipleWords` (quantities and units inside the braces),
+`testInvalidMultiWordIngredient` and `testInvalidMultiWordCookware` (a name may
+not start with white space), `testSingleWordCookwareWithPunctuation` and
+`testSingleWordIngredientWithPunctuation` (braced names take punctuation) and
+`testMetadataMultiwordKeyWithSpaces` (a key may have white space before the
+colon, and a front matter that is not a mapping no longer crashes).
 
 To re-run, fetch the suite and compare against it:
 
@@ -123,13 +128,12 @@ a separate `notes` list. Today both become steps holding a token:
 `testCommentsWithIngredients`, `testNoteFormatting`, `testNoteMultipleLines`,
 `testNoteFormattingAcrossLines`.
 
-### 3. Line breaks and white space
+### 3. Line breaks
 
-- A soft line break inside a paragraph reads as a space (`testMetadataBreak`,
-  `testCommentsAfterIngredients`, expected text `"  and some text"`)
-- Unicode white space (Zs, e.g. U+00A0) counts as white space:
-  `testIngredientWithUnicodeWhitespace`, `testCookwareWithUnicodeWhitespace`,
-  `testTimerWithUnicodeWhitespace`
+A soft line break inside a paragraph reads as a space, we keep the newline
+(`testMetadataBreak`, `testCommentsAfterIngredients`, expected text
+`"  and some text"`). Unicode white space already works: the
+`…WithUnicodeWhitespace` tests fail only on the quantity default of gap 1.
 
 ### 4. Grammar details
 
@@ -141,28 +145,28 @@ a separate `notes` list. Today both become steps holding a token:
   (`testInvalidMultiWordIngredient`, `testInvalidMultiWordCookware`,
   `testMultiWordIngredientNoAmount`); our name pattern allows a leading space
   because `\s` is in its first character position
-- **A word ends at punctuation** (`punctuation character = P*`):
-  `testSingleWordIngredientWithPunctuation`, `testSingleWordCookwareWithPunctuation`,
-  `testSingleWordTimerWithPunctuation` and the `…WithUnicodePunctuation` variants;
-  our unbraced form is `\w+`, which is close but not the same rule
-- **Emoji and other symbols may be a name**: `testIngredientWithEmoji` (`@🧂`);
-  `\w` does not match `So`, so the name comes out empty
+- **A word ends at punctuation** (`word = { character - white space -
+  punctuation character }-`): the braced form is fixed, but the unbraced form is
+  still `\w+`, so it stops at more characters than the grammar does
+  (`@tomate+basilic` gives `tomate`). `\w` cannot express "not punctuation";
+  that needs the `regex` module or a class generated from `unicodedata`
+- **Emoji and other symbols may be a name**: a *braced* name takes them now
+  (`@🧂{1}`), but unbraced `@🧂` gives nothing, for the reason above
+  (`testIngredientWithEmoji`)
 - **Escapes** (`name start = escape | …`): `\@salt` is text and `@sea salt\{x{}`
   is the ingredient `sea salt{x`. Not implemented at all — no canonical test
   covers it yet, so this is the one gap found in `EBNF.md` without a failing test
 
 ### 5. Metadata
 
-`testMetadataMultiwordKeyWithSpaces` **crashes**: the front matter
-`cooking time    :30 mins` is a single scalar to PyYAML (a key needs `": "` or
-a trailing colon to be a mapping), so `metadata` is a `str` and
-`Recipe.metadata.get("title")` raises `AttributeError`. The spec expects the
-key `cooking time` with the value `30 mins`, i.e. white space before the colon
-is allowed. Two things to fix: never let a non-mapping front matter crash, and
-split keys the way the spec describes.
+Fixed here: white space before the colon is accepted
+(`cooking time    :30 mins` is the key `cooking time`) and a front matter that
+is not a mapping yields empty metadata instead of raising `AttributeError`.
+The lenient fallback only runs when YAML itself does not produce a mapping, so
+ordinary front matter with lists and nesting is still read by PyYAML.
 
 ## Good news
 
-Nothing above is a regression from the branch that added this file: the four
-tests it fixed are listed under "Current state", and the conformance number
-went up, not down.
+Nothing above is a regression from the branch that added this file: the tests
+it fixed are listed under "Current state", and the conformance number went
+from 42 to 50, never down.

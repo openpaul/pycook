@@ -206,6 +206,23 @@ def test_block_comment_swallows_inline_comment(parser):
 # ---------------------------------------------------------------------------
 
 
+def test_metadata_key_with_white_space_before_the_colon(parser):
+    """The spec reads "cooking time    :30 mins" as a key and a value.
+
+    YAML alone calls that one scalar, so the parser has a lenient fallback.
+    """
+    recipe = parser.parse("---\ncooking time    :30 mins\n---\n\nCook @salt{1%g}.")
+    assert recipe.metadata == {"cooking time": "30 mins"}
+
+
+def test_metadata_that_is_not_a_mapping_does_not_crash(parser):
+    """A front matter with no key at all is empty metadata, not an error."""
+    recipe = parser.parse("---\njust a line\n---\n\nCook @salt{1%g}.")
+    assert recipe.metadata == {}
+    assert recipe.title is None
+    assert [i.name for i in recipe.ingredients] == ["salt"]
+
+
 def test_metadata_front_matter(parser):
     recipe = parser.parse(
         "---\n"
@@ -338,6 +355,27 @@ def test_short_hand_preparation(parser):
     markdown = recipe.to_markdown()
     assert "*(peeled and finely chopped)*" in markdown
     assert "- 1 onion (peeled and finely chopped)" in markdown
+
+
+def test_sigil_followed_by_white_space_is_not_markup(parser):
+    """The grammar starts a name with a character that is not white space."""
+    recipe = parser.parse("Message @ example{} and # 10{}")
+    assert recipe.ingredients == []
+    assert recipe.cookware == []
+    assert recipe.steps[0].text == "Message @ example{} and # 10{}"
+
+
+def test_reporting_off_an_optional_marker_needs_no_space(parser):
+    """A "?" straight after the sigil is the marker, never part of a name."""
+    recipe = parser.parse("@? thyme{}")
+    assert recipe.ingredients == []
+    assert recipe.steps[0].text == "@? thyme{}"
+
+
+def test_name_takes_any_character_that_is_not_markup(parser):
+    """A name is "any character but white space, {, @, # and ~"."""
+    recipe = parser.parse("@🧂{1}, @sel & poivre{} and @l'ail{2%g}")
+    assert [i.name for i in recipe.ingredients] == ["🧂", "sel & poivre", "l'ail"]
 
 
 def test_short_hand_preparation_single_word(parser):

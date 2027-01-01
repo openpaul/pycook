@@ -140,6 +140,7 @@ def test_quantity_formats(text, expected):
         ("@salt{pinch}", ("salt", "pinch", None)),
         ("@chilli flakes{1-2 handfuls}", ("chilli flakes", "1-2 handfuls", None)),
         ("@chilli flakes{2-few}", ("chilli flakes", "2-few", None)),
+        ("@water{7 k }", ("water", "7 k", None)),
     ],
 )
 def test_quantities_as_the_grammar_reads_them(text, expected):

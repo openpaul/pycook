@@ -68,6 +68,43 @@ def _inline_markdown_to_plain(text: str) -> str:
     return text
 
 
+def _parse_front_matter(content: str) -> dict:
+    """Parse the YAML front matter into a mapping.
+
+    YAML reads ``cooking time    :30 mins`` as one scalar, because a mapping
+    key needs a colon followed by a space or the end of the line, but the spec
+    treats the white space before the colon as insignificant and calls the key
+    ``cooking time``. So when YAML does not give a mapping, fall back to
+    splitting each line at its first colon. A front matter that is not a
+    mapping at all must not crash the parser, hence the empty dict.
+
+    Examples:
+        >>> _parse_front_matter("title: Soup")
+        {'title': 'Soup'}
+        >>> _parse_front_matter("cooking time    :30 mins")
+        {'cooking time': '30 mins'}
+        >>> _parse_front_matter("just a line")
+        {}
+    """
+    try:
+        metadata = yaml.safe_load(content)
+    except yaml.YAMLError:
+        metadata = None
+    if isinstance(metadata, dict):
+        return metadata
+
+    # Fall back to the lenient reading of "key : value" lines.
+    metadata = {}
+    for line in content.splitlines():
+        if not line.strip() or line.lstrip().startswith("-"):
+            continue
+        key, sep, value = line.partition(":")
+        if not sep or not key.strip():
+            continue
+        metadata[key.strip()] = value.strip()
+    return metadata
+
+
 def _normalise_input(text: str) -> str:
     """Normalise recipe text before it is matched.
 
@@ -1396,16 +1433,16 @@ class CooklangParser:
         # and supplement blocks, the Cyrillic/Arabic combining marks and the
         # half marks: accents without a precomposed form stay decomposed.
         combining = r"\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20f0\ufe20-\ufe2f"
-        # A dot only belongs to a name when it is not followed by
-        # whitespace, so recipe references like @./sauces/Hollandaise{}
-        # parse while a full stop ending a sentence does not.
-        # Apostrophes belong to names: "confectioner's sugar" and "l'ail"
-        # (the U+2019 form is what phones type), as do the symbols recipes
-        # use such as "salt & pepper" or "tomato+basil". Combining marks are
-        # matched too: an accent without a precomposed form stays decomposed
-        # even after NFC normalisation (Cyrillic и + U+0301, for instance).
-        name = r"(?:[\w\s'’&+()/\\" + combining + r"-]|\.(?!\s))"
-        quantifier = "+" if required_name else "*"
+        # The grammar is a rule, not a list of characters to allow:
+        #   name start = character - white space - "{" - "@" - "#" - "~"
+        #   name item  = name start | white space | line break
+        # so a name holds apostrophes, ampersands, emoji and combining marks,
+        # and may not begin with white space: "@ example{}" is plain text.
+        # "?" is left out of the start so a stray optional marker is never
+        # read as a name.
+        name = r"[^\s{｛@＠#＃~～?？][^{｛@＠#＃~～]*"
+        if not required_name:
+            name = f"(?:{name})?"
         # What is inside the braces is free text, as the README promises:
         # everything before the "%" is the quantity and everything after it
         # is the unit, so "fl oz" and "°C" work as well as "克". A brace that
@@ -1417,7 +1454,7 @@ class CooklangParser:
         preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"，、]+"
 
         regex_pattern = r"(?:"
-        regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
+        regex_pattern += sigil + marker + f"(?P<name>{name})"
         regex_pattern += "[{｛]" + f"(?P<amount>{amount})"
         regex_pattern += "(?:[%％]" + f"(?P<unit>{unit}))?"
         regex_pattern += "[}｝]"
@@ -1508,7 +1545,7 @@ class CooklangParser:
 
                 if end_idx:
                     yaml_content = "\n".join(lines[1:end_idx])
-                    metadata = yaml.safe_load(yaml_content) or {}
+                    metadata = _parse_front_matter(yaml_content)
                     remaining_text = "\n".join(lines[end_idx + 1 :]).strip()
                     return remaining_text, metadata
             except yaml.YAMLError:
