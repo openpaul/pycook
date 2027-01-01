@@ -43,6 +43,7 @@ Examples:
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -65,6 +66,21 @@ def _inline_markdown_to_plain(text: str) -> str:
     text = re.sub(r"`([^`]+?)`", r"\1", text)
     text = re.sub(r"\[([^\]]+?)\]\([^)]+?\)", r"\1", text)
     return text
+
+
+def _normalise_input(text: str) -> str:
+    """Normalise recipe text before it is matched.
+
+    Composes characters into NFC and drops a leading byte order mark.
+
+    Examples:
+        >>> _normalise_input("\\ufeff---\\ntitle: Soup\\n---")
+        '---\\ntitle: Soup\\n---'
+        >>> import unicodedata
+        >>> _normalise_input(unicodedata.normalize("NFD", "crème")) == "crème"
+        True
+    """
+    return unicodedata.normalize("NFC", text.lstrip("\ufeff"))
 
 
 def _replace_special_chars(text: str) -> str:
@@ -1237,13 +1253,19 @@ class CooklangParser:
         """
         sigil = re.escape(qualifier)
         marker = r"(?:\?(?=\S))?" if optional else ""
+        # Combining marks from the combining diacritical marks, the extended
+        # and supplement blocks, the Cyrillic/Arabic combining marks and the
+        # half marks: accents without a precomposed form stay decomposed.
+        combining = r"\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20f0\ufe20-\ufe2f"
         # A dot only belongs to a name when it is not followed by
         # whitespace, so recipe references like @./sauces/Hollandaise{}
         # parse while a full stop ending a sentence does not.
         # Apostrophes belong to names: "confectioner's sugar" and "l'ail"
         # (the U+2019 form is what phones type), as do the symbols recipes
-        # use such as "salt & pepper" or "tomato+basil".
-        name = r"(?:[\w\s'’&+()/\\-]|\.(?!\s))"
+        # use such as "salt & pepper" or "tomato+basil". Combining marks are
+        # matched too: an accent without a precomposed form stays decomposed
+        # even after NFC normalisation (Cyrillic и + U+0301, for instance).
+        name = r"(?:[\w\s'’&+()/\\" + combining + r"-]|\.(?!\s))"
         quantifier = "+" if required_name else "*"
         # Units are free text, so they may be written in any script:
         # [^\W\d_] matches Unicode letters (e.g. 克 or 毫升) but no digits
@@ -1251,7 +1273,7 @@ class CooklangParser:
         unit = r"[^\W\d_]+"
         # A preparation is free text as well: "finely-chopped", "cut into
         # 2-3 cm pieces", "zacht gekookt, fijngehakt", "d'oignon doux".
-        preparation = r"[\w\s.,;:'’&+/\-–—]+"
+        preparation = r"[\w\s.,;:'’&+/\-–—" + combining + r"]+"
 
         regex_pattern = r"(?:"
         regex_pattern += sigil + marker + f"(?P<name>{name}{quantifier})"
@@ -1277,6 +1299,13 @@ class CooklangParser:
 
     def parse(self, text: str) -> Recipe:
         """Parse Cooklang text and return a Recipe object"""
+        # Recipes are written in every script, so normalise before matching:
+        # NFD input (macOS file systems, some editors and keyboards) keeps
+        # accents as separate combining marks, which no character class
+        # matches as a letter. A leading byte order mark (Notepad, spreadsheet
+        # exports) would otherwise hide the YAML front matter.
+        text = _normalise_input(text)
+
         recipe = Recipe()
         recipe.settings = self.settings  # Use parser settings
 
@@ -1543,7 +1572,8 @@ def read_cook(
     if not file_path.exists():
         raise FileNotFoundError(f"Cooklang not found: {file_path}")
 
-    text = file_path.read_text(encoding="utf-8")
+    # utf-8-sig reads plain UTF-8 as well and drops a byte order mark
+    text = file_path.read_text(encoding="utf-8-sig")
     parser = CooklangParser()
     try:
         recipe = parser.parse(text)
@@ -1567,7 +1597,7 @@ def _load_tex_assets() -> list[str]:
     all_tex_files.sort()
     text_contens = []
     for tex_file in all_tex_files:
-        with open(tex_file) as f:
+        with open(tex_file, encoding="utf-8") as f:
             text_contens.append(f.read())
     return text_contens
 

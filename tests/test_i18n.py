@@ -91,14 +91,12 @@ def test_preparations_with_punctuation(text, expected):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="input is not normalised to NFC")
 def test_decomposed_accents_from_macos():
     nfd = unicodedata.normalize("NFD", "@crème fraîche{200%g}")
     assert nfd != unicodedata.normalize("NFC", nfd), "test needs a decomposable input"
     assert ingredients(CooklangParser(), nfd) == [("crème fraîche", 200, "g")]
 
 
-@pytest.mark.xfail(strict=True, reason="combining marks are not name characters")
 def test_combining_mark_without_precomposed_form():
     # Cyrillic и + combining acute has no single code point in NFC.
     text = "@" + "и\u0301" + "{2%g}"
@@ -196,7 +194,6 @@ def test_text_quantities(text, expected):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="a leading BOM hides the metadata block")
 def test_byte_order_mark_is_not_part_of_the_recipe():
     text = "\ufeff---\ntitle: Sopa de ajo\n---\n\nCuire @ail{2%g}."
     recipe = CooklangParser().parse(text)
@@ -204,7 +201,6 @@ def test_byte_order_mark_is_not_part_of_the_recipe():
     assert recipe.steps[0].text == "Cuire @ail{2%g}."
 
 
-@pytest.mark.xfail(strict=True, reason="read_cook reads with plain utf-8")
 def test_read_cook_with_byte_order_mark(tmp_path):
     path = tmp_path / "sopa.cook"
     path.write_text(
