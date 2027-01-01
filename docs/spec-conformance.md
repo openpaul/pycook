@@ -37,6 +37,11 @@ not start with white space), `testSingleWordCookwareWithPunctuation` and
 `testMetadataMultiwordKeyWithSpaces` (a key may have white space before the
 colon, and a front matter that is not a mapping no longer crashes).
 
+A cookware amount is now rendered in markdown too: `#ramekins{4-6}` gives
+`*4-6 ramekins*`. HTML and LaTeX printed it already, and `conventions.md` says
+such a range is "only displayed and added up", so dropping it in the main
+output format was wrong.
+
 To re-run, fetch the suite and compare against it:
 
 ```sh
@@ -156,6 +161,15 @@ A soft line break inside a paragraph reads as a space, we keep the newline
 - **Escapes** (`name start = escape | …`): `\@salt` is text and `@sea salt\{x{}`
   is the ingredient `sea salt{x`. Not implemented at all — no canonical test
   covers it yet, so this is the one gap found in `EBNF.md` without a failing test
+- **A preparation belongs to an ingredient only**: `EBNF.md` carries the
+  `preparation` rule on `one word ingredient` and `multiword ingredient`, and
+  on no other component. After `#name{}` or `~name{}` a `(...)` is therefore
+  plain step text and stays in the step, as written. cooklang-rs reads it as a
+  note on any component instead — its grammar is `component = c_kind modifiers?
+  c_body note?` and its `Cookware` and `Timer` models both carry `note` — so
+  `#round cutter{}(1-1.5cm diameter)` is a cookware note there. No canonical
+  test covers it. Fixed here: the parentheses used to be matched by the shared
+  pattern and dropped, because only `Ingredient` has a field to keep them.
 
 ### 5. Metadata
 

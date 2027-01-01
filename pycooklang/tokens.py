@@ -150,7 +150,7 @@ class CookwareToken(Token):
         >>> cookware = Cookware("pot", 1)
         >>> token = CookwareToken("#pot{}", 0, 6, cookware)
         >>> token.to_markdown()
-        '*pot*'
+        '*1 pot*'
         >>> token.to_html()
         '<em>1 pot</em>'
     """
@@ -158,7 +158,10 @@ class CookwareToken(Token):
     cookware: Cookware
 
     def to_markdown(self, settings: RecipeSettings | None = None) -> str:
-        result = f"*{self.cookware.name}*"
+        if self.cookware.quantity is not None and self.cookware.quantity != "":
+            result = f"*{self.cookware.quantity} {self.cookware.name}*"
+        else:
+            result = f"*{self.cookware.name}*"
         if self.cookware.optional:
             marker = (settings or RecipeSettings()).optional_marker
             result += f" *{marker}*"

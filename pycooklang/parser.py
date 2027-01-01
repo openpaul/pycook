@@ -191,6 +191,7 @@ class CooklangParser:
         required_name: bool = True,
         also_simple: bool = True,
         optional: bool = False,
+        with_preparation: bool = True,
     ) -> re.Pattern:
         """Build the regex matching one sigil (@, # or ~).
 
@@ -202,6 +203,9 @@ class CooklangParser:
             optional: Whether a "?" may follow the sigil directly to mark
                 the ingredient or cookware as optional. "@? thyme" is not
                 matched, the marker must not be followed by a space.
+            with_preparation: Whether a "(...)" may follow the braces. The
+                grammar gives a preparation to ingredients only, so after
+                cookware or a timer the parentheses are plain step text.
         """
         # A CJK keyboard types the full-width signs (＠ ＃ ～ ｛ ｝ ％ （ ） ？);
         # both forms mean the same markup. This only adds markup, so an ASCII
@@ -237,7 +241,8 @@ class CooklangParser:
         regex_pattern += "[{｛]" + f"(?P<amount>{amount})"
         regex_pattern += "(?:[%％]" + f"(?P<unit>{unit}))?"
         regex_pattern += "[}｝]"
-        regex_pattern += "(?:[(（](?P<shorthand>" + preparation + ")[)）])?"
+        if with_preparation:
+            regex_pattern += "(?:[(（](?P<shorthand>" + preparation + ")[)）])?"
         regex_pattern += ")"
         if also_simple:
             regex_pattern += "|(?:"
@@ -246,10 +251,16 @@ class CooklangParser:
         return re.compile(regex_pattern)
 
     def _setup_regex(self):
+        # Only an ingredient takes a preparation: the grammar adds the rule to
+        # "one word ingredient" and "multiword ingredient" alone, so "(...)"
+        # after cookware or timer braces stays plain step text. cooklang-rs
+        # reads it as a note on any component, the grammar does not.
         self.ingredient_pattern = self._get_matching_regex(r"@", optional=True)
-        self.cookware_pattern = self._get_matching_regex(r"#", optional=True)
+        self.cookware_pattern = self._get_matching_regex(
+            r"#", optional=True, with_preparation=False
+        )
         self.timer_pattern = self._get_matching_regex(
-            r"~", required_name=False, also_simple=False
+            r"~", required_name=False, also_simple=False, with_preparation=False
         )
 
         self.comment_inline_pattern = re.compile(r"--(.*)$", re.MULTILINE)
