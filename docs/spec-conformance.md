@@ -1,0 +1,168 @@
+# Cooklang spec conformance
+
+Tracking document for how closely `pycooklang` matches the maintained
+Cooklang specification, and what is left to do.
+
+## What we measure against
+
+The spec lives in [cooklang/spec](https://github.com/cooklang/spec):
+
+| File | Use |
+| --- | --- |
+| `README.md` | the prose spec, same text as <https://cooklang.org/docs/spec/> |
+| `EBNF.md` | the formal grammar; authoritative for parsing questions |
+| `conventions.md` | shopping lists, pantry, scaling, canonical metadata |
+| `tests/canonical.yaml` | the official conformance suite (version 10, 99 tests) |
+
+A test passes when the steps and metadata we produce match the expected
+steps and metadata. Notes are not compared yet (they live in their own list
+in the canonical format, see gap 4).
+
+## Current state
+
+Measured with `tests/canonical.yaml` version 10 on branch
+`fix/multilingual-parsing`:
+
+```
+pycooklang 2.2.1 (main)              42 / 99
+fix/multilingual-parsing             46 / 99     no regressions
+```
+
+Fixed on that branch: `testQuantityAsText`,
+`testIngredientExplicitUnitsWithSpaces`, `testEquipmentQuantityOneWord`,
+`testEquipmentQuantityMultipleWords`.
+
+To re-run, fetch the suite and compare against it:
+
+```sh
+curl -sO https://raw.githubusercontent.com/cooklang/spec/main/tests/canonical.yaml
+```
+
+```python
+import yaml
+from pycooklang.parser import CooklangParser
+
+def actual(text):
+    """Our steps in the canonical shape: lists of typed items."""
+    steps = []
+    for step in CooklangParser().parse(text).steps:
+        items = []
+        for token in step.tokens:
+            kind = type(token).__name__
+            if kind == "TextToken":
+                items.append({"type": "text", "value": token.text})
+            elif kind == "IngredientToken":
+                i = token.ingredient
+                items.append({"type": "ingredient", "name": i.name,
+                              "quantity": i.quantity, "units": i.unit})
+            elif kind == "CookwareToken":
+                c = token.cookware
+                items.append({"type": "cookware", "name": c.name,
+                              "quantity": c.quantity})
+            elif kind == "TimerToken":
+                t = token.timer
+                items.append({"type": "timer", "name": t.name,
+                              "quantity": t.duration, "units": t.unit})
+        if items:
+            steps.append(items)
+    return steps
+
+for name, test in yaml.safe_load(open("canonical.yaml"))["tests"].items():
+    if actual(test["source"]) != test["result"]["steps"]:
+        print("FAIL", name)
+```
+
+## Remaining 53 failures, grouped by the PR that would fix them
+
+### 1. Quantity model: defaults, fractions, ranges
+
+The canonical format is typed, ours is `int | float | str | None`.
+
+- **No amount means `quantity: "some"`** for ingredients:
+  `testIngredientNoUnits`, `testIngredientNoUnitsNotOnlyString`,
+  `testIngredientWithoutStopper`, `testIngredientMultipleWordsWithLeadingNumber`,
+  `testMultiWordIngredientNoAmount`, `testMutipleIngredientsWithoutStopper`,
+  `testOptionalSingleWordIngredient`, `testOptionalMarkerOnlyOnce`,
+  `testQuestionMarkAfterIngredient`, `testSingleWordIngredientWithPunctuation`,
+  `testSingleWordIngredientWithUnicodePunctuation`,
+  `testIngredientWithUnicodeWhitespace`
+- **No amount means `quantity: 1`** for cookware: `testEquipmentOneWord`,
+  `testEquipmentMultipleWords`, `testOptionalCookware`,
+  `testSingleWordCookwareWithPunctuation`,
+  `testSingleWordCookwareWithUnicodePunctuation`,
+  `testCookwareWithUnicodeWhitespace`, plus `testEquipmentMultipleWordsWithSpaces`
+  and `testEquipmentMultipleWordsWithLeadingNumber`, where `#pan{ }` currently
+  yields the quantity `" "` (the spec notes say braces holding only white space
+  hold no amount)
+- **`quantity`/`units`/`name` keys are always present** (`units: ""`,
+  `name: ""` for an unnamed timer): `testMultiWordIngredient`,
+  `testIngredientImplicitUnits`, `testQuantityDigitalString`,
+  `testRangeLikeTextStaysText`, `testRangeThreeNumbersIsText`,
+  `testRangeOpenEndedIsText`, `testIngredientWithEmoji`, `testTimerInteger`,
+  `testTimerDecimal`, `testTimerFractional`, `testTimerRange`
+- **Fractions are numbers**: `{1/2}` is `0.5`, `{1 1/2}` is `1.5`
+  (`testFractions`, `testFractionsWithSpaces`, `testIngredientRangeFraction`)
+- **Ranges are a start and an end**: `{2-3}` is `{start: 2, end: 3}`, so a
+  range can be scaled and converted (`testIngredientRange`,
+  `testIngredientRangeEnDash`, `testIngredientRangeDecimal`,
+  `testIngredientRangeFraction`, `testIngredientRangeMixedNumber`,
+  `testIngredientRangeWithSpaces`, `testTimerRange`)
+- **The `=` fixed marker** would need to survive as a flag so a locked quantity
+  does not scale; today it is stripped when the amount is normalised
+
+This is the PR that makes amounts multipliable, and it is where a locale or
+`decimal_separator` setting belongs: the same setting should be used to parse
+`{1,5%l}` and to render `1.5` back as `1,5`. The grammar itself reads `1,5` and
+`½` as text (see `testQuantityDigitalString` for how text quantities look), so
+reading them as numbers has to be opt-in.
+
+### 2. Comments and notes are not steps
+
+A line holding only a comment is a blank line for the spec, and notes belong in
+a separate `notes` list. Today both become steps holding a token:
+`testCommentsWithIngredients`, `testNoteFormatting`, `testNoteMultipleLines`,
+`testNoteFormattingAcrossLines`.
+
+### 3. Line breaks and white space
+
+- A soft line break inside a paragraph reads as a space (`testMetadataBreak`,
+  `testCommentsAfterIngredients`, expected text `"  and some text"`)
+- Unicode white space (Zs, e.g. U+00A0) counts as white space:
+  `testIngredientWithUnicodeWhitespace`, `testCookwareWithUnicodeWhitespace`,
+  `testTimerWithUnicodeWhitespace`
+
+### 4. Grammar details
+
+- **A timer needs no braces**: `~rest` is a timer named `rest`
+  (`testSingleWordTimer`, `testSingleWordTimerWithPunctuation`,
+  `testSingleWordTimerWithUnicodePunctuation`, `testInvalidMultiWordTimer`);
+  our timer pattern requires `{}` (`also_simple=False`)
+- **`@` followed by white space is plain text**: `Message @ example{}`
+  (`testInvalidMultiWordIngredient`, `testInvalidMultiWordCookware`,
+  `testMultiWordIngredientNoAmount`); our name pattern allows a leading space
+  because `\s` is in its first character position
+- **A word ends at punctuation** (`punctuation character = P*`):
+  `testSingleWordIngredientWithPunctuation`, `testSingleWordCookwareWithPunctuation`,
+  `testSingleWordTimerWithPunctuation` and the `…WithUnicodePunctuation` variants;
+  our unbraced form is `\w+`, which is close but not the same rule
+- **Emoji and other symbols may be a name**: `testIngredientWithEmoji` (`@🧂`);
+  `\w` does not match `So`, so the name comes out empty
+- **Escapes** (`name start = escape | …`): `\@salt` is text and `@sea salt\{x{}`
+  is the ingredient `sea salt{x`. Not implemented at all — no canonical test
+  covers it yet, so this is the one gap found in `EBNF.md` without a failing test
+
+### 5. Metadata
+
+`testMetadataMultiwordKeyWithSpaces` **crashes**: the front matter
+`cooking time    :30 mins` is a single scalar to PyYAML (a key needs `": "` or
+a trailing colon to be a mapping), so `metadata` is a `str` and
+`Recipe.metadata.get("title")` raises `AttributeError`. The spec expects the
+key `cooking time` with the value `30 mins`, i.e. white space before the colon
+is allowed. Two things to fix: never let a non-mapping front matter crash, and
+split keys the way the spec describes.
+
+## Good news
+
+Nothing above is a regression from the branch that added this file: the four
+tests it fixed are listed under "Current state", and the conformance number
+went up, not down.
