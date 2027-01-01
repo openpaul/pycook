@@ -235,6 +235,19 @@ def test_comment_cannot_close_the_html_comment(parser):
     assert markdown.count("-->") == 1
 
 
+def test_comment_cannot_end_with_the_html_bang_form(parser):
+    """A "--!>" ends an HTML comment as well, so it is escaped too."""
+    step = parser.parse("Add @salt{} [- danger --!> here -] end").steps[0]
+    assert step.to_markdown() == "Add **salt** <!-- danger --&gt; here --> end"
+
+
+def test_multi_line_comment_stays_on_one_line(parser):
+    """A comment holds a line break, which no renderer may pass on."""
+    step = parser.parse("Add @salt{} [- line one\nline two -] end").steps[0]
+    assert step.to_markdown() == "Add **salt** <!-- line one line two --> end"
+    assert "% line one line two\n" in step.to_latex()
+
+
 def test_comment_before_white_space_in_latex(parser):
     """The "%" must not eat the text that follows a block comment."""
     step = parser.parse("Add @milk{4%cup} [- todo -], keep mixing").steps[0]
@@ -399,6 +412,12 @@ def test_note_with_a_bare_marker_keeps_the_next_line(parser):
     """A greedy "\\s*" after the marker used to swallow the line break."""
     step = parser.parse("> first\n>\n> third").steps[0]
     assert [note.text for note in step.notes] == ["first third"]
+
+
+def test_consecutive_note_lines_join_with_a_windows_line_ending(parser):
+    """A file written on Windows carries "\\r\\n": still one note."""
+    step = parser.parse("> line one\r\n> line two\r\n").steps[0]
+    assert [note.text for note in step.notes] == ["line one line two"]
 
 
 def test_note_formatting_runs_across_lines(parser):

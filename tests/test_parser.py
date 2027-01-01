@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -262,3 +263,30 @@ def test_latex_document():
     recipe_folder = Path(os.path.join(os.path.dirname(__file__), "examples/seed/"))
     recipe = latex_document(recipe_folder)
     assert isinstance(recipe, str)
+
+
+def test_readme_examples_run(tmp_path, monkeypatch):
+    """The readme is documentation people copy, so run it as printed.
+
+    Every python block is executed in order in one namespace, from a scratch
+    directory that holds the files the examples name.
+    """
+    readme = Path(__file__).resolve().parent.parent / "Readme.md"
+    blocks = re.findall(
+        r"```python\n(.*?)```", readme.read_text(encoding="utf-8"), re.DOTALL
+    )
+    assert blocks, "the readme lost its examples"
+
+    seed = Path(__file__).resolve().parent / "examples" / "seed"
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "recipe.cook").write_text(
+        (seed / "full.cook").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "recipes").mkdir()
+    (tmp_path / "recipes" / "soup.cook").write_text(
+        (seed / "full.cook").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    namespace: dict = {}
+    for block in blocks:
+        exec(compile(block, str(readme), "exec"), namespace)  # noqa: S102
