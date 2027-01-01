@@ -2,7 +2,7 @@
 
 This package is a cooklang parser. 
 
-I mostly develop this to be able to handle coklang files for my cookbook. 
+I mostly develop this to be able to handle cooklang files for my cookbook. 
 
 It aims to be feature complete and compatible with the specs listed here:
 
