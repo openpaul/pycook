@@ -165,6 +165,27 @@ is not a mapping yields empty metadata instead of raising `AttributeError`.
 The lenient fallback only runs when YAML itself does not produce a mapping, so
 ordinary front matter with lists and nesting is still read by PyYAML.
 
+## Language
+
+`conventions.md` lists `locale` as canonical metadata ("used for
+spelling/grammar during edits, and for pluralisation of amounts"). One setting
+covers both halves of that, because they are the same fact:
+
+```python
+CooklangParser(settings=RecipeSettings(language="de"))
+# headings: Zutaten / Geräte / Zubereitung, marker "(optional)", title "Rezept"
+# numbers:  1,5 in, 1,5 out (decimal separator ",")
+```
+
+Only the labels the library adds are translated. Ingredient names, section
+titles and units are the writer's words and never touched. The default is
+English with the "." the grammar calls a number, so a caller that asks for no
+language gets exactly the canonical reading.
+
+Deliberate: the `locale:` key in a recipe's front matter is *not* applied
+automatically. The language a page is rendered in is the reader's choice, not
+the author's.
+
 ## Good news
 
 Nothing above is a regression from the branch that added this file: the tests

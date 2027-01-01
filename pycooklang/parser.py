@@ -141,6 +141,138 @@ def _inline_markdown_to_latex(text: str) -> str:
 # Appended to an optional ingredient or cookware in every renderer.
 _DEFAULT_OPTIONAL_MARKER = "(optional)"
 
+# The words a renderer emits, per language. Anything a reader of the recipe
+# writes themselves (ingredient names, section titles, units) is never
+# translated; these are only the labels the library adds.
+_ENGLISH = {
+    "ingredients_heading": "Ingredients",
+    "equipment_heading": "Equipment",
+    "instructions_heading": "Instructions",
+    "optional_marker": _DEFAULT_OPTIONAL_MARKER,
+    "default_title": "Recipe",
+    "image_alt_template": "Recipe Image for {title}",
+    "collection_title": "Recipe Collection",
+}
+
+_LANGUAGE_STRINGS = {
+    "de": {
+        "ingredients_heading": "Zutaten",
+        "equipment_heading": "Geräte",
+        "instructions_heading": "Zubereitung",
+        "optional_marker": "(optional)",
+        "default_title": "Rezept",
+        "image_alt_template": "Rezeptbild für {title}",
+        "collection_title": "Rezeptsammlung",
+    },
+    "fr": {
+        "ingredients_heading": "Ingrédients",
+        "equipment_heading": "Matériel",
+        "instructions_heading": "Préparation",
+        "optional_marker": "(facultatif)",
+        "default_title": "Recette",
+        "image_alt_template": "Photo de la recette : {title}",
+        "collection_title": "Recueil de recettes",
+    },
+    "es": {
+        "ingredients_heading": "Ingredientes",
+        "equipment_heading": "Utensilios",
+        "instructions_heading": "Preparación",
+        "optional_marker": "(opcional)",
+        "default_title": "Receta",
+        "image_alt_template": "Imagen de la receta: {title}",
+        "collection_title": "Recetario",
+    },
+    "it": {
+        "ingredients_heading": "Ingredienti",
+        "equipment_heading": "Utensili",
+        "instructions_heading": "Preparazione",
+        "optional_marker": "(facoltativo)",
+        "default_title": "Ricetta",
+        "image_alt_template": "Foto della ricetta per {title}",
+        "collection_title": "Raccolta di ricette",
+    },
+}
+
+# Languages whose decimal separator is not a full stop. Everything else uses
+# ".", which is also what the Cooklang grammar calls a number.
+_DECIMAL_COMMA = frozenset(
+    {
+        "af",
+        "bg",
+        "ca",
+        "cs",
+        "da",
+        "de",
+        "el",
+        "es",
+        "et",
+        "eu",
+        "fi",
+        "fr",
+        "hr",
+        "hu",
+        "id",
+        "is",
+        "it",
+        "lt",
+        "lv",
+        "nl",
+        "no",
+        "nb",
+        "nn",
+        "pl",
+        "pt",
+        "ro",
+        "ru",
+        "sk",
+        "sl",
+        "sr",
+        "sv",
+        "tr",
+        "uk",
+        "vi",
+    }
+)
+_DECIMAL_ARABIC = frozenset({"ar", "fa", "ur"})
+_DECIMAL_SEPARATOR = {
+    **dict.fromkeys(_DECIMAL_COMMA, ","),
+    # U+066B ARABIC DECIMAL SEPARATOR, not a comma
+    **dict.fromkeys(_DECIMAL_ARABIC, "\u066b"),
+}
+
+
+def _language_code(language: str) -> str:
+    """Return the ISO 639 part of a language tag.
+
+    Examples:
+        >>> _language_code("de_DE")
+        'de'
+        >>> _language_code("pt-BR")
+        'pt'
+        >>> _language_code("EN")
+        'en'
+    """
+    return re.split(r"[-_]", language.strip().lower())[0]
+
+
+def _format_quantity(value: float | str, decimal_separator: str) -> str:
+    """Render a quantity the way the recipe language writes numbers.
+
+    Text quantities are already written the reader's way and pass through.
+
+    Examples:
+        >>> _format_quantity(2, ".")
+        '2'
+        >>> _format_quantity(1.5, ",")
+        '1,5'
+        >>> _format_quantity("1/2", ",")
+        '1/2'
+    """
+    text = str(value)
+    if decimal_separator != "." and isinstance(value, float):
+        text = text.replace(".", decimal_separator)
+    return text
+
 
 @dataclass
 class RecipeSettings:
@@ -148,12 +280,26 @@ class RecipeSettings:
 
     The defaults align with the Cooklang specification and are English,
     because the library cannot know which language a recipe is written in.
-    Recipes are written in every language, so the strings a renderer emits
-    can be translated and handed to the parser:
-    ``CooklangParser(settings=RecipeSettings(ingredients_heading="Zutaten"))``.
+    ``language`` picks the words a renderer emits and the decimal separator
+    that language writes numbers with:
+
+        >>> RecipeSettings(language="de").ingredients_heading
+        'Zutaten'
+        >>> RecipeSettings(language="de").decimal_separator
+        ','
+        >>> RecipeSettings(language="en").decimal_separator
+        '.'
+
+    The strings are resolved when the settings are built, so a new language
+    needs a new settings object; ``decimal_separator`` follows ``language``
+    whenever it is read. Every string can still be overridden by hand, which
+    wins over the language.
 
     Attributes:
         ignore_section_depth: Render every section at the same level.
+        language: ISO 639 language code, optionally with a region
+            (``de``, ``de_DE``, ``pt-BR``). Unknown languages keep English
+            words and the "." decimal separator, as the grammar writes them.
         ingredients_heading: Heading of the ingredients list.
         equipment_heading: Heading of the cookware list.
         instructions_heading: Heading of the steps.
@@ -165,12 +311,38 @@ class RecipeSettings:
     """
 
     ignore_section_depth: bool = True
-    ingredients_heading: str = "Ingredients"
-    equipment_heading: str = "Equipment"
-    instructions_heading: str = "Instructions"
-    optional_marker: str = _DEFAULT_OPTIONAL_MARKER
-    default_title: str = "Recipe"
-    image_alt_template: str = "Recipe Image for {title}"
+    language: str = "en"
+    ingredients_heading: str | None = None
+    equipment_heading: str | None = None
+    instructions_heading: str | None = None
+    optional_marker: str | None = None
+    default_title: str | None = None
+    image_alt_template: str | None = None
+
+    def __post_init__(self) -> None:
+        """Fill the words of the language, keeping what was given by hand."""
+        strings = _LANGUAGE_STRINGS.get(_language_code(self.language), {})
+        for key, english in _ENGLISH.items():
+            if getattr(self, key) is None:
+                setattr(self, key, strings.get(key, english))
+
+    @property
+    def decimal_separator(self) -> str:
+        """The decimal separator this language writes numbers with."""
+        return _DECIMAL_SEPARATOR.get(_language_code(self.language), ".")
+
+    def collection_title(self, language: str | None = None) -> str:
+        """Title for a LaTeX document holding several recipes.
+
+        Examples:
+            >>> RecipeSettings().collection_title()
+            'Recipe Collection'
+            >>> RecipeSettings().collection_title("de")
+            'Rezeptsammlung'
+        """
+        code = _language_code(language or self.language)
+        strings = _LANGUAGE_STRINGS.get(code, {})
+        return strings.get("collection_title", _ENGLISH["collection_title"])
 
 
 @dataclass
@@ -210,25 +382,37 @@ class Ingredient:
     unit: str | None = None
     preparation: str | None = None
     optional: bool = False
+    # How this ingredient's language writes decimals; set when parsing.
+    decimal_separator: str = "."
 
     def __str__(self) -> str:
         return self.describe()
 
-    def describe(self, optional_marker: str = _DEFAULT_OPTIONAL_MARKER) -> str:
+    def describe(
+        self,
+        optional_marker: str = _DEFAULT_OPTIONAL_MARKER,
+        decimal_separator: str | None = None,
+    ) -> str:
         """Render the ingredient as one line of text.
 
         Args:
             optional_marker: Marker appended to an optional ingredient.
+            decimal_separator: Separator this language writes decimals with.
 
         Examples:
             >>> Ingredient("chilli flakes", 1, "pinch", optional=True).describe(
             ...     "(freiwillig)"
             ... )
             '1 pinch chilli flakes (freiwillig)'
+            >>> Ingredient("sahne", 1.5, "l").describe(decimal_separator=",")
+            '1,5 l sahne'
         """
+        if decimal_separator is None:
+            decimal_separator = self.decimal_separator
         result = self.name
         if self.quantity:
-            result = f"{self.quantity} {self.unit or ''} {result}".strip()
+            quantity = _format_quantity(self.quantity, decimal_separator)
+            result = f"{quantity} {self.unit or ''} {result}".strip()
         if self.preparation:
             result += f" ({self.preparation})"
         result = result.replace("  ", " ")
@@ -236,25 +420,34 @@ class Ingredient:
             result += f" {optional_marker}"
         return result
 
-    def to_latex(self):
+    def to_latex(self, decimal_separator: str = "."):
         """
         Convert to LaTeX ingredient format.
         """
+        quantity = (
+            _format_quantity(self.quantity, decimal_separator) if self.quantity else ""
+        )
         if not self.quantity:
             return f"\\ingredient[]{{{self.unit or ''}}}{{{self.name}}}"
         else:
-            return f"\\ingredient[{self.quantity}]{{{self.unit or ''}}}{{{self.name}}}"
+            return f"\\ingredient[{quantity}]{{{self.unit or ''}}}{{{self.name}}}"
 
     def to_html(
-        self, table: bool = True, optional_marker: str = _DEFAULT_OPTIONAL_MARKER
+        self,
+        table: bool = True,
+        optional_marker: str = _DEFAULT_OPTIONAL_MARKER,
+        decimal_separator: str = ".",
     ):
         optional = f" {optional_marker}" if self.optional else ""
+        quantity = (
+            _format_quantity(self.quantity, decimal_separator) if self.quantity else ""
+        )
         if table:
             prep = f" ({self.preparation})" if self.preparation else ""
-            return f"<tr><td>{self.quantity or ''}</td><td>{self.unit or ''}</td><td>{self.name}{prep}{optional}</td></tr>"
+            return f"<tr><td>{quantity}</td><td>{self.unit or ''}</td><td>{self.name}{prep}{optional}</td></tr>"
         else:
             prep = f" <em>({self.preparation})</em>" if self.preparation else ""
-            qty = f"{self.quantity or ''} " if self.quantity else ""
+            qty = f"{quantity} " if self.quantity else ""
             unit = f"{self.unit or ''} " if self.unit else ""
             return f"{qty}{unit}{self.name}{prep}{optional}".strip()
 
@@ -361,10 +554,24 @@ class Timer:
     name: str | None = None
     duration: int | float | str | None = None
     unit: str | None = None
+    # How this timer's language writes decimals; set when parsing.
+    decimal_separator: str = "."
 
     def __str__(self) -> str:
+        return self.describe()
+
+    def describe(self, decimal_separator: str | None = None) -> str:
+        """Render the timer, with the separator this language writes decimals.
+
+        Examples:
+            >>> Timer(duration=1.5, unit="h").describe(",")
+            '1,5 h'
+        """
+        if decimal_separator is None:
+            decimal_separator = self.decimal_separator
         if self.duration:
-            return f"{self.duration} {self.unit or ''}".strip()
+            duration = _format_quantity(self.duration, decimal_separator)
+            return f"{duration} {self.unit or ''}".strip()
         return ""
 
 
@@ -513,9 +720,11 @@ class IngredientToken(Token):
     ingredient: Ingredient
 
     def to_markdown(self, settings: RecipeSettings | None = None) -> str:
+        separator = (settings or RecipeSettings()).decimal_separator
         result = f"**{self.ingredient.name}**"
         if self.ingredient.quantity:
-            result = f"**{self.ingredient.quantity} {self.ingredient.unit or ''} {self.ingredient.name}**".strip()
+            quantity = _format_quantity(self.ingredient.quantity, separator)
+            result = f"**{quantity} {self.ingredient.unit or ''} {self.ingredient.name}**".strip()
         if self.ingredient.preparation:
             result += f" *({self.ingredient.preparation})*"
         result = result.replace("  ", " ")
@@ -525,13 +734,17 @@ class IngredientToken(Token):
         return result
 
     def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
-        marker = (settings or RecipeSettings()).optional_marker
-        return self.ingredient.describe(marker)
+        settings = settings or RecipeSettings()
+        return self.ingredient.describe(
+            settings.optional_marker, settings.decimal_separator
+        )
 
     def to_html(self, settings: RecipeSettings | None = None) -> str:
+        separator = (settings or RecipeSettings()).decimal_separator
         result = f"<strong>{self.ingredient.name}</strong>"
         if self.ingredient.quantity:
-            result = f"<strong>{self.ingredient.quantity} {self.ingredient.unit or ''} {self.ingredient.name}</strong>".strip()
+            quantity = _format_quantity(self.ingredient.quantity, separator)
+            result = f"<strong>{quantity} {self.ingredient.unit or ''} {self.ingredient.name}</strong>".strip()
         if self.ingredient.preparation:
             result += f" <em>({self.ingredient.preparation})</em>"
         if self.ingredient.optional:
@@ -540,9 +753,11 @@ class IngredientToken(Token):
         return result
 
     def to_latex(self, settings: RecipeSettings | None = None) -> str:
+        separator = (settings or RecipeSettings()).decimal_separator
         text = ""
         if self.ingredient.quantity:
-            text += f"{self.ingredient.quantity} {self.ingredient.unit or ''}"
+            quantity = _format_quantity(self.ingredient.quantity, separator)
+            text += f"{quantity} {self.ingredient.unit or ''}"
             text = text.strip()
         text += f" {self.ingredient.name}"
         if self.ingredient.preparation:
@@ -621,16 +836,21 @@ class TimerToken(Token):
     timer: Timer
 
     def to_markdown(self, settings: RecipeSettings | None = None) -> str:
-        return f"**{self.timer}**"
+        separator = (settings or RecipeSettings()).decimal_separator
+        return f"**{self.timer.describe(separator)}**"
 
     def to_plain_text(self, settings: RecipeSettings | None = None) -> str:
-        return str(self.timer)
+        separator = (settings or RecipeSettings()).decimal_separator
+        return self.timer.describe(separator)
 
     def to_html(self, settings: RecipeSettings | None = None) -> str:
-        return f"<em>{self.timer}</em>" if str(self.timer) else ""
+        separator = (settings or RecipeSettings()).decimal_separator
+        rendered = self.timer.describe(separator)
+        return f"<em>{rendered}</em>" if rendered else ""
 
     def to_latex(self, settings: RecipeSettings | None = None) -> str:
-        return f"\\textbf{{{self.timer.duration} {self.timer.unit or ''}}}".strip()
+        separator = (settings or RecipeSettings()).decimal_separator
+        return f"\\textbf{{{self.timer.describe(separator)}}}".strip()
 
 
 @dataclass
@@ -829,7 +1049,7 @@ class Step:
         """
         text = []
         for ingredient in self.ingredients:
-            text.append(ingredient.to_latex())
+            text.append(ingredient.to_latex(self.settings.decimal_separator))
             text.append("\n")
         tokens = "".join(token.to_latex(self.settings) for token in self.tokens)
         tokens = _replace_special_chars(tokens)
@@ -992,7 +1212,9 @@ class Recipe:
             result.append(f"## {self.settings.ingredients_heading}")
             result.append("")
             for ingredient in self.ingredients:
-                result.append(f"- {ingredient.describe(self.settings.optional_marker)}")
+                result.append(
+                    f"- {ingredient.describe(self.settings.optional_marker, self.settings.decimal_separator)}"
+                )
             result.append("")
 
         # Add cookware
@@ -1130,7 +1352,9 @@ class Recipe:
             for ingredient in self.ingredients:
                 results.append(
                     ingredient.to_html(
-                        table=True, optional_marker=self.settings.optional_marker
+                        table=True,
+                        optional_marker=self.settings.optional_marker,
+                        decimal_separator=self.settings.decimal_separator,
                     )
                 )
             results.append("</tbody></table>")
@@ -1285,13 +1509,14 @@ def _has_optional_marker(markup: str) -> bool:
     return len(markup) > 1 and markup[1] in "?？"
 
 
-def _normalise_amount(text: str) -> str:
+def _normalise_amount(text: str, decimal_separator: str = ".") -> str:
     """Normalise a quantity to the plain form the rest of the parser expects.
 
     The grammar defines a fixed marker, a range written with a hyphen or an en
-    or em dash and optional spaces, and a quantity that may be text. A decimal
-    comma and a vulgar fraction are not numbers to it, so they stay the text
-    they are written as.
+    or em dash and optional spaces, and a quantity that may be text. A vulgar
+    fraction is not a number to it, so it stays the text it is written as, and
+    so does a decimal comma until a language that writes decimals with a comma
+    says otherwise.
 
     Examples:
         >>> _normalise_amount("2 - 3")
@@ -1304,6 +1529,10 @@ def _normalise_amount(text: str) -> str:
         '1 1/2'
         >>> _normalise_amount("1,5")
         '1,5'
+        >>> _normalise_amount("1,5", decimal_separator=",")
+        '1.5'
+        >>> _normalise_amount("1.5", decimal_separator=",")
+        '1.5'
         >>> _normalise_amount("½")
         '½'
     """
@@ -1313,6 +1542,13 @@ def _normalise_amount(text: str) -> str:
     # An en or em dash is what phones and word processors type for a range
     text = text.replace("\u2013", "-").replace("\u2014", "-")
     text = re.sub(r"\s*-\s*", "-", text)
+    # A language that writes decimals with a comma is read with one. The other
+    # separator is left alone rather than guessed at: in German "1.5" groups
+    # thousands, so reading it as 1.5 would be an invented number.
+    if decimal_separator != ".":
+        separator = re.escape(decimal_separator)
+        if re.fullmatch(rf"\d+{separator}\d+", text):
+            text = text.replace(decimal_separator, ".")
     return text
 
 
@@ -1673,7 +1909,9 @@ class CooklangParser:
         name = match.group("name").strip()
 
         quantity_str = (
-            _normalise_amount(match.group("amount")) if match.group("amount") else None
+            _normalise_amount(match.group("amount"), self.settings.decimal_separator)
+            if match.group("amount")
+            else None
         )
         unit = (match.group("unit") or "").strip() or None
         # Handle both preparation syntaxes
@@ -1688,6 +1926,7 @@ class CooklangParser:
             unit=unit,
             preparation=preparation,
             optional=optional,
+            decimal_separator=self.settings.decimal_separator,
         )
 
     def _create_cookware_from_match(self, match) -> Cookware:
@@ -1703,7 +1942,9 @@ class CooklangParser:
         """Create a Timer object from a regex match"""
         name = match.group("name").strip() if match.group("name") else None
         duration_str = (
-            _normalise_amount(match.group("amount")) if match.group("amount") else None
+            _normalise_amount(match.group("amount"), self.settings.decimal_separator)
+            if match.group("amount")
+            else None
         )
         unit = (match.group("unit") or "").strip() or None
 
@@ -1711,7 +1952,12 @@ class CooklangParser:
         if duration_str:
             duration = _parse_number(duration_str)
 
-        return Timer(name=name, duration=duration, unit=unit)
+        return Timer(
+            name=name,
+            duration=duration,
+            unit=unit,
+            decimal_separator=self.settings.decimal_separator,
+        )
 
 
 def find_related_image(file_path: str | Path) -> Path | None:
@@ -1793,13 +2039,17 @@ def _load_tex_assets() -> list[str]:
 
 
 def latex_document(
-    recipes: Path | list[Recipe], title: str = "Recipe Collection"
+    recipes: Path | list[Recipe],
+    title: str | None = None,
+    language: str = "en",
 ) -> str:
     """Generate a complete LaTeX document for one or more recipes.
 
     Args:
         recipes: Path to a file or folder or a list of Recipe objects
-        title: Document title, in the language of the recipes
+        title: Document title, in the language of the recipes. Defaults to the
+            title of that language ("Recipe Collection", "Rezeptsammlung", ...)
+        language: ISO 639 language code for the default title
     Returns:
         Complete LaTeX document as a string
     """
@@ -1830,6 +2080,7 @@ def latex_document(
         document.append("\n")
     # The title of the collection is not one person's, and it is written in
     # the language of the recipes rather than the language of the asset.
+    title = title or RecipeSettings(language=language).collection_title()
     return re.sub(
         r"\\title\{[^}]*\}",
         lambda _: "\\title{" + title + "}",
